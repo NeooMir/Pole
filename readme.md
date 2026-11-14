@@ -7,10 +7,10 @@ Designed for algorithmic training without the bloat, featuring a custom scriptin
 ## Install 
 
 ### Fedora
-'''bash
+```bash
 sudo dnf copr enable vptrlol/pole
 sudo dnf install pole
-'''
+```
 
 ## Key Features
 
