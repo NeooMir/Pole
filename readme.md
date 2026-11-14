@@ -4,6 +4,14 @@ A modern, high-performance educational IDE and virtual machine. Built as a fast,
 
 Designed for algorithmic training without the bloat, featuring a custom scripting engine, integrated robot simulation, and advanced keyboard-driven workflows.
 
+## Install 
+
+### Fedora
+'''bash
+sudo dnf copr enable vptrlol/pole
+sudo dnf install pole
+'''
+
 ## Key Features
 
 * **Native & Fast:** Written entirely in Rust. Zero heavy web-framework overhead.
