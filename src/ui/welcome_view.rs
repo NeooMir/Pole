@@ -10,6 +10,7 @@ pub enum ProjectType {
     KumirRobot,
     PythonRobot,
     PythonTurtle,
+    JupyterNotebook,
 }
 
 impl ProjectType {
@@ -18,6 +19,7 @@ impl ProjectType {
             ProjectType::KumirRobot,
             ProjectType::PythonRobot,
             ProjectType::PythonTurtle,
+            ProjectType::JupyterNotebook,
         ]
     }
 
@@ -29,6 +31,8 @@ impl ProjectType {
             (Language::Ru, ProjectType::PythonRobot) => "Python — Робот (библиотека neoomir-pypole)",
             (Language::En, ProjectType::PythonTurtle) => "Python — Turtle (Vector Graphics)",
             (Language::Ru, ProjectType::PythonTurtle) => "Python — Черепаха (Векторная графика)",
+            (Language::En, ProjectType::JupyterNotebook) => "Jupyter Notebook (*.ipynb)",
+            (Language::Ru, ProjectType::JupyterNotebook) => "Jupyter Notebook (*.ipynb блокнот)",
         }
     }
 
@@ -40,6 +44,8 @@ impl ProjectType {
             (Language::Ru, ProjectType::PythonRobot) => "Скрипт Python 3 для управления Роботом через IPC",
             (Language::En, ProjectType::PythonTurtle) => "Python vector graphics, geometry and canvas drawing",
             (Language::Ru, ProjectType::PythonTurtle) => "Векторная графика на Python, геометрия и рисование",
+            (Language::En, ProjectType::JupyterNotebook) => "Interactive Jupyter cells with Robot & Turtle IPC support",
+            (Language::Ru, ProjectType::JupyterNotebook) => "Интерактивные ячейки Jupyter с поддержкой Робота и Черепахи",
         }
     }
 
@@ -51,6 +57,8 @@ impl ProjectType {
             (Language::Ru, ProjectType::PythonRobot) => "робот_питон",
             (Language::En, ProjectType::PythonTurtle) => "turtle_art",
             (Language::Ru, ProjectType::PythonTurtle) => "черепаха_графика",
+            (Language::En, ProjectType::JupyterNotebook) => "pole_notebook",
+            (Language::Ru, ProjectType::JupyterNotebook) => "блокнот_поле",
         }
     }
 
@@ -58,6 +66,7 @@ impl ProjectType {
         match self {
             ProjectType::KumirRobot => "kum",
             ProjectType::PythonRobot | ProjectType::PythonTurtle => "py",
+            ProjectType::JupyterNotebook => "ipynb",
         }
     }
 
@@ -71,6 +80,39 @@ impl ProjectType {
             }
             ProjectType::PythonTurtle => {
                 "# Векторная графика с Черепахой на Python\nfrom neoomir_pypole import turtle\n\nturtle.home()\nturtle.clear()\nturtle.pen_down()\n\n# Рисуем фигуру (квадрат):\nfor _ in range(4):\n    turtle.forward(100)\n    turtle.left(90)\n"
+            }
+            ProjectType::JupyterNotebook => {
+                r##"{
+ "cells": [
+  {
+   "cell_type": "markdown",
+   "metadata": {},
+   "source": [
+    "# Pole / Jupyter Notebook\n",
+    "Interactive environment for educational algorithms.\n"
+   ]
+  },
+  {
+   "cell_type": "code",
+   "execution_count": 1,
+   "metadata": {},
+   "outputs": [],
+   "source": [
+    "from pole import robot\n",
+    "robot.reset()\n",
+    "robot.right()\n",
+    "robot.paint()\n"
+   ]
+  }
+ ],
+ "metadata": {
+  "language_info": {
+   "name": "python"
+  }
+ },
+ "nbformat": 4,
+ "nbformat_minor": 2
+}"##
             }
         }
     }
@@ -89,6 +131,7 @@ pub struct WelcomeView {
     pub row_quick_kumir: adw::ActionRow,
     pub row_quick_py_robot: adw::ActionRow,
     pub row_quick_py_turtle: adw::ActionRow,
+    pub row_quick_jupyter: adw::ActionRow,
     pub lbl_subtitle: gtk::Label,
     pub current_lang: Rc<RefCell<Language>>,
 }
@@ -230,6 +273,16 @@ impl WelcomeView {
         row_quick_py_turtle.add_suffix(&arrow_py_t);
         group_quick.add(&row_quick_py_turtle);
 
+        let row_quick_jupyter = adw::ActionRow::new();
+        row_quick_jupyter.set_title(ProjectType::JupyterNotebook.title(lang));
+        row_quick_jupyter.set_subtitle(ProjectType::JupyterNotebook.subtitle(lang));
+        row_quick_jupyter.set_activatable(true);
+        let icon_jup = gtk::Image::from_icon_name("x-office-document-symbolic");
+        row_quick_jupyter.add_prefix(&icon_jup);
+        let arrow_jup = gtk::Image::from_icon_name("go-next-symbolic");
+        row_quick_jupyter.add_suffix(&arrow_jup);
+        group_quick.add(&row_quick_jupyter);
+
         body_box.append(&group_quick);
 
         clamp.set_child(Some(&body_box));
@@ -247,7 +300,6 @@ impl WelcomeView {
                 let idx = combo.selected() as usize;
                 if let Some(pt) = ProjectType::all().get(idx) {
                     combo.set_subtitle(pt.subtitle(l));
-                    // Update entry text if user hasn't typed a custom name yet
                     let cur_text = n_entry.text().to_string();
                     let matches_default = ProjectType::all()
                         .iter()
@@ -272,6 +324,7 @@ impl WelcomeView {
             row_quick_kumir,
             row_quick_py_robot,
             row_quick_py_turtle,
+            row_quick_jupyter,
             lbl_subtitle,
             current_lang: lang_ref,
         }
@@ -339,5 +392,8 @@ impl WelcomeView {
 
         self.row_quick_py_turtle.set_title(ProjectType::PythonTurtle.title(lang));
         self.row_quick_py_turtle.set_subtitle(ProjectType::PythonTurtle.subtitle(lang));
+
+        self.row_quick_jupyter.set_title(ProjectType::JupyterNotebook.title(lang));
+        self.row_quick_jupyter.set_subtitle(ProjectType::JupyterNotebook.subtitle(lang));
     }
 }

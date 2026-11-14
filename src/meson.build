@@ -24,8 +24,6 @@ sources = files(
   'ui/docs_window.rs',
 )
 
-cargo_script = meson.project_source_root() / 'build-aux' / 'cargo.sh'
-
 cargo_build = custom_target(
   'cargo-build',
   build_by_default: true,

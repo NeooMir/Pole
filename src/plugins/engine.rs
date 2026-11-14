@@ -39,6 +39,7 @@ impl PluginEngine {
         let user_dir = Self::plugins_dir();
         let mut bundled_candidates = vec![
             PathBuf::from("plugins"),
+            PathBuf::from("_build/plugins"),
             PathBuf::from("/app/share/neomir/plugins"),
             PathBuf::from("/usr/share/neomir/plugins"),
         ];
@@ -47,6 +48,7 @@ impl PluginEngine {
             if let Some(parent) = exe.parent() {
                 bundled_candidates.push(parent.join("plugins"));
                 bundled_candidates.push(parent.join("../share/neomir/plugins"));
+                bundled_candidates.push(parent.join("../plugins"));
             }
         }
 
@@ -143,11 +145,34 @@ impl PluginEngine {
             return Err("File not found".to_string());
         }
 
+        // Support direct folder installation (without tar)
+        if file_path.is_dir() {
+            let manifest_path = file_path.join("plugin.json");
+            if !manifest_path.exists() {
+                return Err("Selected folder does not contain plugin.json".to_string());
+            }
+            let content = fs::read_to_string(&manifest_path).map_err(|e| e.to_string())?;
+            let meta = PluginMetadata::from_json(&content)
+                .ok_or_else(|| "Invalid plugin.json structure".to_string())?;
+
+            if meta.id.trim().is_empty() {
+                return Err("Plugin identifier (id) cannot be empty".to_string());
+            }
+
+            let target_dir = Self::plugins_dir().join(&meta.id);
+            let _ = fs::remove_dir_all(&target_dir);
+            fs::create_dir_all(&target_dir).map_err(|e| e.to_string())?;
+            copy_dir_recursive(file_path, &target_dir).map_err(|e| e.to_string())?;
+
+            self.rescan_plugins();
+            return Ok(meta);
+        }
+
         let temp_dir = std::env::temp_dir().join(format!("neomir_plug_{}", std::process::id()));
         let _ = fs::remove_dir_all(&temp_dir);
         fs::create_dir_all(&temp_dir).map_err(|e| e.to_string())?;
 
-        // Extract the tar.gz installation archive (.plug)
+        // Extract tar.gz (.plug) if it is an archive
         let status = Command::new("tar")
             .arg("-xzf")
             .arg(file_path)
@@ -170,7 +195,7 @@ impl PluginEngine {
                 }
             }
             let _ = fs::remove_dir_all(&temp_dir);
-            return Err("Failed to extract .plug package or find a valid plugin.json".to_string());
+            return Err("Failed to extract plugin package or find a valid plugin.json".to_string());
         }
 
         let content = fs::read_to_string(&manifest_path)

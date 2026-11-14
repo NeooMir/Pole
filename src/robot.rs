@@ -1,3 +1,5 @@
+use std::cmp::max;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Direction {
     Up,
@@ -14,24 +16,26 @@ pub struct RobotField {
     pub robot_y: usize,
     pub start_x: usize,
     pub start_y: usize,
-    pub h_walls: Vec<Vec<bool>>,
-    pub v_walls: Vec<Vec<bool>>,
-    pub painted: Vec<Vec<bool>>,
-    pub initial_painted: Vec<Vec<bool>>,
-    pub trace: Vec<(usize, usize)>,
+    pub h_walls: Vec<Vec<bool>>, // horizontal walls between rows
+    pub v_walls: Vec<Vec<bool>>, // vertical walls between columns
+    pub painted: Vec<Vec<bool>>, // painted cells
+    pub initial_painted: Vec<Vec<bool>>, // snapshot for reset
+    pub trace: Vec<(usize, usize)>, // robot path
     pub crashed: bool,
     pub crash_message: Option<String>,
+    // ---- new fields for loop‑protection ----
+    pub max_steps: usize,      // maximum allowed steps in one execution
+    pub steps_executed: usize, // counter of performed steps
 }
 
 impl RobotField {
     pub fn new(width: usize, height: usize) -> Self {
-        let width = width.max(2);
-        let height = height.max(2);
+        let width = max(width, 2);
+        let height = max(height, 2);
         let h_walls = vec![vec![false; width]; height.saturating_sub(1)];
         let v_walls = vec![vec![false; width.saturating_sub(1)]; height];
         let painted = vec![vec![false; width]; height];
         let initial_painted = painted.clone();
-
         Self {
             width,
             height,
@@ -46,11 +50,65 @@ impl RobotField {
             trace: vec![(0, 0)],
             crashed: false,
             crash_message: None,
+            max_steps: 10_000, // sane default, can be changed via API
+            steps_executed: 0,
         }
     }
 
+    /// Resize field to *exact* dimensions. This discards the current state.
     pub fn resize(&mut self, width: usize, height: usize) {
         *self = Self::new(width, height);
+    }
+
+    /// Expand the field only if the new size is larger. Existing walls/painted cells are preserved.
+    pub fn expand(&mut self, new_width: usize, new_height: usize) {
+        if new_width <= self.width && new_height <= self.height {
+            return; // nothing to do
+        }
+        let target_width = max(new_width, self.width);
+        let target_height = max(new_height, self.height);
+        // ---- expand horizontal walls ----
+        if target_height > self.height {
+            // add new rows of horizontal walls (height-1 rows exist)
+            for _ in self.height - 1..target_height - 1 {
+                self.h_walls.push(vec![false; target_width]);
+            }
+        }
+        for row in &mut self.h_walls {
+            if target_width > self.width {
+                row.resize(target_width, false);
+            }
+        }
+        // ---- expand vertical walls ----
+        if target_height > self.height {
+            for _ in self.height..target_height {
+                self.v_walls.push(vec![false; target_width.saturating_sub(1)]);
+            }
+        }
+        for row in &mut self.v_walls {
+            if target_width > self.width {
+                row.resize(target_width.saturating_sub(1), false);
+            }
+        }
+        // ---- expand painted cells ----
+        if target_height > self.height {
+            for _ in self.height..target_height {
+                self.painted.push(vec![false; target_width]);
+                self.initial_painted.push(vec![false; target_width]);
+            }
+        }
+        for row in &mut self.painted {
+            if target_width > self.width {
+                row.resize(target_width, false);
+            }
+        }
+        for row in &mut self.initial_painted {
+            if target_width > self.width {
+                row.resize(target_width, false);
+            }
+        }
+        self.width = target_width;
+        self.height = target_height;
     }
 
     pub fn reset_execution(&mut self) {
@@ -60,6 +118,7 @@ impl RobotField {
         self.trace = vec![(self.robot_x, self.robot_y)];
         self.crashed = false;
         self.crash_message = None;
+        self.steps_executed = 0; // reset step counter
     }
 
     pub fn step_back(&mut self) -> bool {
@@ -137,18 +196,23 @@ impl RobotField {
         }
     }
 
+    /// Move robot one step. Returns Err if robot crashed or step limit exceeded.
     pub fn move_robot(&mut self, dir: &Direction) -> Result<(), String> {
         if self.crashed {
             return Err("Робот уже разбит!".to_string());
         }
-
+        // ---- loop‑protection ----
+        if self.steps_executed >= self.max_steps {
+            self.crashed = true;
+            self.crash_message = Some("Превышено максимальное количество шагов".to_string());
+            return Err("Превышено максимальное количество шагов".to_string());
+        }
         if self.has_wall(dir) {
             self.crashed = true;
             let msg = format!("Робот врезался в стену при движении {:?}", dir);
             self.crash_message = Some(msg.clone());
             return Err(msg);
         }
-
         match dir {
             Direction::Up => {
                 if self.robot_y > 0 {
@@ -171,8 +235,8 @@ impl RobotField {
                 }
             }
         }
-
         self.trace.push((self.robot_x, self.robot_y));
+        self.steps_executed += 1;
         Ok(())
     }
 
@@ -231,6 +295,7 @@ impl RobotField {
         self.initial_painted = self.painted.clone();
     }
 
+    // ----- preset helpers (unchanged) -----
     pub fn preset_oge_corridor() -> Self {
         let mut f = Self::new(12, 8);
         f.robot_x = 1;
@@ -238,7 +303,6 @@ impl RobotField {
         f.start_x = 1;
         f.start_y = 4;
         f.trace = vec![(1, 4)];
-
         for c in 1..10 {
             f.h_walls[3][c] = true;
             f.h_walls[4][c] = true;
@@ -253,7 +317,6 @@ impl RobotField {
         f.start_x = 1;
         f.start_y = 8;
         f.trace = vec![(1, 8)];
-
         for i in 0..4 {
             let col = 2 + i * 2;
             let row = 7 - i * 2;
@@ -270,7 +333,6 @@ impl RobotField {
         f.start_x = 0;
         f.start_y = 0;
         f.trace = vec![(0, 0)];
-
         f.h_walls[0][0] = true;
         f.v_walls[1][0] = true;
         f.h_walls[2][1] = true;

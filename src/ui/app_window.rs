@@ -237,6 +237,7 @@ impl AppWindow {
         let initial_syn_label = match initial_syntax {
             SyntaxMode::Kumir => current_lang.tr("syntax_kumir"),
             SyntaxMode::Python => current_lang.tr("syntax_python"),
+            SyntaxMode::Jupyter => current_lang.tr("syntax_jupyter"),
         };
         Self::set_btn_content(&btn_menu_syntax, "format-text-code-symbolic", initial_syn_label);
         btn_menu_syntax.add_css_class("flat");
@@ -385,6 +386,7 @@ impl AppWindow {
                 let syn_label = match ev.syntax_mode() {
                     SyntaxMode::Kumir => lang.tr("syntax_kumir"),
                     SyntaxMode::Python => lang.tr("syntax_python"),
+                    SyntaxMode::Jupyter => lang.tr("syntax_jupyter"),
                 };
                 Self::set_btn_content(&b_m_syntax, "format-text-code-symbolic", syn_label);
 
@@ -523,6 +525,11 @@ impl AppWindow {
                 filter_py.add_pattern("*.py");
                 dialog.add_filter(&filter_py);
 
+                let filter_ipynb = gtk::FileFilter::new();
+                filter_ipynb.set_name(Some("Jupyter Notebook (*.ipynb)"));
+                filter_ipynb.add_pattern("*.ipynb");
+                dialog.add_filter(&filter_ipynb);
+
                 let filter_all = gtk::FileFilter::new();
                 filter_all.set_name(Some(lang.tr("filter_all")));
                 filter_all.add_pattern("*");
@@ -555,6 +562,11 @@ impl AppWindow {
                                                 st_clone.borrow_mut().syntax_mode = "python".to_string();
                                                 let _ = st_clone.borrow().save();
                                                 Self::set_btn_content(&b_syn_clone, "format-text-code-symbolic", l.tr("syntax_python"));
+                                            } else if ext.eq_ignore_ascii_case("ipynb") {
+                                                ev_clone.set_syntax_mode(SyntaxMode::Jupyter);
+                                                st_clone.borrow_mut().syntax_mode = "jupyter".to_string();
+                                                let _ = st_clone.borrow().save();
+                                                Self::set_btn_content(&b_syn_clone, "format-text-code-symbolic", l.tr("syntax_jupyter"));
                                             } else if ext.eq_ignore_ascii_case("kum") {
                                                 ev_clone.set_syntax_mode(SyntaxMode::Kumir);
                                                 st_clone.borrow_mut().syntax_mode = "kumir".to_string();
@@ -610,6 +622,11 @@ impl AppWindow {
                 filter_py.set_name(Some("Python (*.py)"));
                 filter_py.add_pattern("*.py");
                 dialog.add_filter(&filter_py);
+
+                let filter_ipynb = gtk::FileFilter::new();
+                filter_ipynb.set_name(Some("Jupyter Notebook (*.ipynb)"));
+                filter_ipynb.add_pattern("*.ipynb");
+                dialog.add_filter(&filter_ipynb);
 
                 let filter_all = gtk::FileFilter::new();
                 filter_all.set_name(Some(lang.tr("filter_all")));
@@ -694,7 +711,8 @@ impl AppWindow {
                 let cur = ev.syntax_mode();
                 let next = match cur {
                     SyntaxMode::Kumir => SyntaxMode::Python,
-                    SyntaxMode::Python => SyntaxMode::Kumir,
+                    SyntaxMode::Python => SyntaxMode::Jupyter,
+                    SyntaxMode::Jupyter => SyntaxMode::Kumir,
                 };
                 ev.set_syntax_mode(next);
                 st.borrow_mut().syntax_mode = next.as_str().to_string();
@@ -704,12 +722,14 @@ impl AppWindow {
                 let label = match next {
                     SyntaxMode::Kumir => lang.tr("syntax_kumir"),
                     SyntaxMode::Python => lang.tr("syntax_python"),
+                    SyntaxMode::Jupyter => lang.tr("syntax_jupyter"),
                 };
                 Self::set_btn_content(&b_syn, "format-text-code-symbolic", label);
 
                 let notice = match next {
                     SyntaxMode::Kumir => if lang.is_en() { "Switched editor syntax to KuMir" } else { "Синтаксис редактора переключён на КуМир" },
                     SyntaxMode::Python => if lang.is_en() { "Switched editor syntax to Python" } else { "Синтаксис редактора переключён на Python" },
+                    SyntaxMode::Jupyter => if lang.is_en() { "Switched editor syntax to Jupyter" } else { "Синтаксис редактора переключён на Jupyter" },
                 };
                 stat.set_text(notice);
                 con.print_info(notice);
@@ -1026,6 +1046,16 @@ impl AppWindow {
                         ev.update_gutter();
                         ev.rehighlight();
                     }
+                    ProjectType::JupyterNotebook => {
+                        b_perf_robot.set_active(true);
+                        ev.set_syntax_mode(SyntaxMode::Jupyter);
+                        st.borrow_mut().syntax_mode = "jupyter".to_string();
+                        let _ = st.borrow().save();
+                        Self::set_btn_content(&b_syn, "format-text-code-symbolic", lang.tr("syntax_jupyter"));
+                        ev.buffer.set_text(proj_type.starter_code());
+                        ev.update_gutter();
+                        ev.rehighlight();
+                    }
                 }
 
                 do_reset();
@@ -1075,6 +1105,13 @@ impl AppWindow {
             let wv = welcome_view.clone();
             welcome_view.row_quick_py_turtle.connect_activated(move |_| {
                 apply(ProjectType::PythonTurtle, wv.project_name());
+            });
+        }
+        {
+            let apply = apply_project_fn.clone();
+            let wv = welcome_view.clone();
+            welcome_view.row_quick_jupyter.connect_activated(move |_| {
+                apply(ProjectType::JupyterNotebook, wv.project_name());
             });
         }
         {
@@ -1278,9 +1315,9 @@ for _ in range(4):
                 let lang = *lr.borrow();
                 let cur_syntax = ev_ref.syntax_mode();
                 let is_turtle_active = b_perf_turtle_run.is_active();
-                let should_run_python = cur_syntax == SyntaxMode::Python || is_turtle_active;
+                let should_run_python = cur_syntax == SyntaxMode::Python || cur_syntax == SyntaxMode::Jupyter || is_turtle_active;
 
-                if is_turtle_active && cur_syntax != SyntaxMode::Python {
+                if is_turtle_active && cur_syntax == SyntaxMode::Kumir {
                     ev_ref.set_syntax_mode(SyntaxMode::Python);
                     Self::set_btn_content(&b_syn_run, "format-text-code-symbolic", lang.tr("syntax_python"));
                 }

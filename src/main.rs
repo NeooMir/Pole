@@ -260,9 +260,12 @@ mod tests {
         assert_eq!(SyntaxMode::from_str("kumir"), SyntaxMode::Kumir);
         assert_eq!(SyntaxMode::from_str("python"), SyntaxMode::Python);
         assert_eq!(SyntaxMode::from_str("py"), SyntaxMode::Python);
+        assert_eq!(SyntaxMode::from_str("jupyter"), SyntaxMode::Jupyter);
+        assert_eq!(SyntaxMode::from_str("ipynb"), SyntaxMode::Jupyter);
         assert_eq!(SyntaxMode::from_str("unknown"), SyntaxMode::Kumir);
         assert_eq!(SyntaxMode::Kumir.as_str(), "kumir");
         assert_eq!(SyntaxMode::Python.as_str(), "python");
+        assert_eq!(SyntaxMode::Jupyter.as_str(), "jupyter");
     }
 
     #[test]
@@ -509,7 +512,7 @@ mod tests {
         // Verify keys do not contain emojis or forbidden parenthesized suffixes
         let checked_keys = [
             "run", "step", "reset", "menu_docs", "menu_load", "menu_save",
-            "syntax_kumir", "syntax_python", "mode_text", "mode_blocks",
+            "syntax_kumir", "syntax_python", "syntax_jupyter", "mode_text", "mode_blocks",
             "scratch_title", "scratch_motion", "scratch_control",
         ];
 
@@ -572,6 +575,24 @@ mod tests {
         let wrapped = PythonRuntime::wrap_user_script("print('Hello from embedded Python')");
         assert!(wrapped.contains("from pole import robot"), "Wrapped script must import pole");
         assert!(wrapped.contains("print('Hello from embedded Python')"));
+
+        // Verify script executes cleanly in Python with zero syntax errors
+        let mut check_cmd = PythonRuntime::create_command();
+        let output = check_cmd.arg("-c").arg(&wrapped).output().expect("Python check must execute");
+        assert!(output.status.success(), "Wrapped python script failed: {}", String::from_utf8_lossy(&output.stderr));
+
+        // Verify REPL wrapper executes cleanly
+        let repl_wrapped = PythonRuntime::wrap_repl_code("\"1 + 2\"");
+        let mut repl_cmd = PythonRuntime::create_command();
+        let repl_out = repl_cmd.arg("-c").arg(&repl_wrapped).output().expect("REPL check must execute");
+        assert!(repl_out.status.success(), "Wrapped REPL script failed: {}", String::from_utf8_lossy(&repl_out.stderr));
+
+        // Verify that user scripts with "from pole import robot" execute with zero errors
+        let user_script = "from pole import robot\nassert robot is not None\n";
+        let wrapped_user = PythonRuntime::wrap_user_script(user_script);
+        let mut user_cmd = PythonRuntime::create_command();
+        let user_out = user_cmd.arg("-c").arg(&wrapped_user).output().expect("Execution must succeed");
+        assert!(user_out.status.success(), "Execution of 'from pole import robot' failed: {}", String::from_utf8_lossy(&user_out.stderr));
     }
 
     #[test]
@@ -580,7 +601,7 @@ mod tests {
         use crate::ui::welcome_view::ProjectType;
 
         let types = ProjectType::all();
-        assert_eq!(types.len(), 3);
+        assert_eq!(types.len(), 4);
 
         for pt in types {
             assert!(!pt.title(Language::En).is_empty());
@@ -596,5 +617,23 @@ mod tests {
         assert_eq!(ProjectType::KumirRobot.file_extension(), "kum");
         assert_eq!(ProjectType::PythonRobot.file_extension(), "py");
         assert_eq!(ProjectType::PythonTurtle.file_extension(), "py");
+        assert_eq!(ProjectType::JupyterNotebook.file_extension(), "ipynb");
+    }
+
+    #[test]
+    fn test_jupyter_notebook_extraction() {
+        use crate::lang::python_runtime::PythonRuntime;
+        use crate::ui::welcome_view::ProjectType;
+
+        let ipynb = ProjectType::JupyterNotebook.starter_code();
+        let extracted = PythonRuntime::extract_code_from_ipynb(ipynb);
+        assert!(extracted.contains("from pole import robot"));
+        assert!(extracted.contains("robot.right()"));
+        assert!(extracted.contains("robot.paint()"));
+        // Markdown cell should not be in extracted code
+        assert!(!extracted.contains("Interactive environment"));
+
+        let wrapped = PythonRuntime::wrap_user_script(ipynb);
+        assert!(wrapped.contains("robot.paint()"));
     }
 }

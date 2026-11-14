@@ -11,6 +11,7 @@ fs = import('fs')
 base_id = 'io.github.NeooMir.Pole'
 datadir = get_option('prefix') / get_option('datadir')
 bindir = get_option('prefix') / get_option('bindir')
+cargo_script = meson.project_source_root() / 'build-aux' / 'cargo.sh'
 
 dependency('glib-2.0', version: '>= 2.66')
 dependency('gio-2.0', version: '>= 2.66')
@@ -23,6 +24,9 @@ subdir('data')
 subdir('src')
 if fs.is_dir('python')
   subdir('python')
+endif
+if fs.is_dir('plugins')
+  subdir('plugins')
 endif
 
 gnome.post_install(

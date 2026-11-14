@@ -52,12 +52,22 @@ impl RobotFieldView {
                 return;
             }
 
-            let col = (rel_x / cell_size) as usize;
-            let row = (rel_y / cell_size) as usize;
+            let mut col = (rel_x / cell_size) as usize;
+            let mut row = (rel_y / cell_size) as usize;
 
+            // ---- expand field if click is outside current bounds ----
             if col >= f.width || row >= f.height {
-                return;
+                // expand at least to the clicked cell + 1
+                let new_w = (col + 1).max(f.width);
+                let new_h = (row + 1).max(f.height);
+                f.expand(new_w, new_h);
+                // recompute layout after size change
+                // (cell_size may change, but we keep the old size for simplicity)
             }
+
+            // Update col/row after possible expansion (size may only change if expand increased dimensions)
+            col = (rel_x / cell_size) as usize;
+            row = (rel_y / cell_size) as usize;
 
             match button {
                 1 => {
@@ -90,10 +100,7 @@ impl RobotFieldView {
 
         drawing_area.add_controller(click_gesture);
 
-        Self {
-            widget: drawing_area,
-            field,
-        }
+        Self { widget: drawing_area, field }
     }
 
     fn compute_layout(field: &RobotField, width: f64, height: f64) -> (f64, f64, f64) {
@@ -225,7 +232,6 @@ impl RobotFieldView {
             cr.line_to(rx - d, ry + d);
             let _ = cr.stroke();
         } else {
-            // Robot actor: classic rhombus with an eye
             // Robot shadow
             cr.set_source_rgba(0.0, 0.0, 0.0, 0.18);
             cr.arc(rx, ry + 2.0, radius * 0.9, 0.0, std::f64::consts::TAU);

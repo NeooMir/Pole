@@ -8,12 +8,14 @@ use std::rc::Rc;
 pub enum SyntaxMode {
     Kumir,
     Python,
+    Jupyter,
 }
 
 impl SyntaxMode {
     pub fn from_str(s: &str) -> Self {
         match s.to_lowercase().as_str() {
             "python" | "py" => SyntaxMode::Python,
+            "jupyter" | "ipynb" => SyntaxMode::Jupyter,
             _ => SyntaxMode::Kumir,
         }
     }
@@ -22,6 +24,7 @@ impl SyntaxMode {
         match self {
             SyntaxMode::Kumir => "kumir",
             SyntaxMode::Python => "python",
+            SyntaxMode::Jupyter => "jupyter",
         }
     }
 }
@@ -409,7 +412,7 @@ impl EditorView {
             // Comments
             let is_comment = match mode {
                 SyntaxMode::Kumir => c == '|',
-                SyntaxMode::Python => c == '#' || c == '|',
+                SyntaxMode::Python | SyntaxMode::Jupyter => c == '#' || c == '|',
             };
             if is_comment {
                 let start_idx = i;
@@ -425,7 +428,7 @@ impl EditorView {
             // Strings
             let is_string_start = match mode {
                 SyntaxMode::Kumir => c == '"',
-                SyntaxMode::Python => c == '"' || c == '\'',
+                SyntaxMode::Python | SyntaxMode::Jupyter => c == '"' || c == '\'',
             };
             if is_string_start {
                 let quote = c;
@@ -472,7 +475,7 @@ impl EditorView {
                 let lower = word.to_lowercase();
                 let is_kw = match mode {
                     SyntaxMode::Kumir => kumir_keywords.contains(&lower.as_str()),
-                    SyntaxMode::Python => python_keywords.contains(&lower.as_str()),
+                    SyntaxMode::Python | SyntaxMode::Jupyter => python_keywords.contains(&lower.as_str()),
                 };
 
                 let matched_tag = if is_kw {

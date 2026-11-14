@@ -77,23 +77,72 @@ impl PythonRuntime {
         }
     }
 
+    /// Ensures that bundled Python packages for Pole (`pole`, `pypole`, `neoomir_pypole`)
+    /// are present on the local filesystem and returns their base directory for PYTHONPATH.
+    pub fn ensure_bundled_python_dir() -> PathBuf {
+        let base_dir = std::env::temp_dir().join("pole_python_bundle");
+        let pypole_dir = base_dir.join("pypole");
+        let pole_dir = base_dir.join("pole");
+        let neoomir_dir = base_dir.join("neoomir_pypole");
+
+        let files = [
+            ("__init__.py", include_str!("../../python/pypole/__init__.py")),
+            ("client.py", include_str!("../../python/pypole/client.py")),
+            ("errors.py", include_str!("../../python/pypole/errors.py")),
+            ("robot.py", include_str!("../../python/pypole/robot.py")),
+            ("turtle.py", include_str!("../../python/pypole/turtle.py")),
+        ];
+
+        for dir in [&pypole_dir, &pole_dir, &neoomir_dir] {
+            let _ = std::fs::create_dir_all(dir);
+            for (name, content) in &files {
+                let file_path = dir.join(name);
+                let _ = std::fs::write(file_path, content);
+            }
+        }
+
+        base_dir
+    }
+
     /// Returns the list of directories for PYTHONPATH, ensuring access to the `pole` module.
     pub fn get_pythonpath_dirs() -> Vec<PathBuf> {
         let mut dirs = Vec::new();
 
-        // Current workspace / repository root
-        dirs.push(PathBuf::from("python"));
-        dirs.push(PathBuf::from("."));
+        // 1. Embedded fallback bundle (guarantees presence under all working dirs and distributions)
+        dirs.push(Self::ensure_bundled_python_dir());
 
-        // Application installation directories or Flatpak share dirs
+        // 2. Compile-time repository root
+        dirs.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("python"));
+
+        // 3. Traversal up from current executable
         if let Ok(exe_path) = std::env::current_exe() {
-            if let Some(exe_dir) = exe_path.parent() {
-                dirs.push(exe_dir.join("..").join("share").join("pole").join("python"));
-                dirs.push(exe_dir.join("python"));
-                dirs.push(exe_dir.join("lib").join("pole").join("python"));
+            let mut cur = exe_path.clone();
+            for _ in 0..5 {
+                if let Some(parent) = cur.parent() {
+                    let py_cand = parent.join("python");
+                    if py_cand.exists() {
+                        dirs.push(py_cand);
+                    }
+                    let share_cand = parent.join("share").join("pole").join("python");
+                    if share_cand.exists() {
+                        dirs.push(share_cand);
+                    }
+                    let lib_cand = parent.join("lib").join("pole").join("python");
+                    if lib_cand.exists() {
+                        dirs.push(lib_cand);
+                    }
+                    cur = parent.to_path_buf();
+                } else {
+                    break;
+                }
             }
         }
 
+        // 4. Current workspace / repository root
+        dirs.push(PathBuf::from("python"));
+        dirs.push(PathBuf::from("."));
+
+        // 5. Flatpak and system install dirs
         dirs.push(PathBuf::from("/app/share/pole/python"));
         dirs.push(PathBuf::from("/usr/share/pole/python"));
         dirs.push(PathBuf::from("/usr/local/share/pole/python"));
@@ -146,6 +195,12 @@ impl PythonRuntime {
 
     /// Wraps user script code for execution with preloaded `robot` and `turtle` instances.
     pub fn wrap_user_script(user_code: &str) -> String {
+        let code_to_run = if user_code.trim_start().starts_with('{') && user_code.contains("\"cells\"") {
+            Self::extract_code_from_ipynb(user_code)
+        } else {
+            user_code.to_string()
+        };
+
         format!(
             r#"import sys, os
 
@@ -154,8 +209,20 @@ for p in os.environ.get("PYTHONPATH", "").split(os.pathsep):
     if p and p not in sys.path:
         sys.path.insert(0, p)
 
+for mod_name in ("pypole", "pole", "neoomir_pypole"):
+    try:
+        m = __import__(mod_name)
+        sys.modules.setdefault("pole", m)
+        sys.modules.setdefault("pypole", m)
+        sys.modules.setdefault("neoomir_pypole", m)
+    except ImportError:
+        pass
+
 try:
-    try:\n    from pypole import robot, turtle, робот, черепаха\nexcept ImportError:\n    from pole import robot, turtle, робот, черепаха
+    try:
+        from pypole import robot, turtle, робот, черепаха
+    except ImportError:
+        from pole import robot, turtle, робот, черепаха
     # Top-level Robot command aliases
     up = robot.up
     down = robot.down
@@ -195,8 +262,39 @@ except Exception as _e:
 # User script code:
 {}
 "#,
-            user_code
+            code_to_run
         )
+    }
+
+    /// Extracts runnable Python code from Jupyter Notebook (*.ipynb) JSON structure
+    pub fn extract_code_from_ipynb(ipynb_json: &str) -> String {
+        if let Ok(val) = serde_json::from_str::<serde_json::Value>(ipynb_json) {
+            if let Some(cells) = val.get("cells").and_then(|c| c.as_array()) {
+                let mut combined = String::new();
+                for cell in cells {
+                    let cell_type = cell.get("cell_type").and_then(|t| t.as_str()).unwrap_or("");
+                    if cell_type == "code" {
+                        if let Some(source) = cell.get("source") {
+                            if let Some(lines) = source.as_array() {
+                                for line in lines {
+                                    if let Some(s) = line.as_str() {
+                                        combined.push_str(s);
+                                    }
+                                }
+                                combined.push('\n');
+                            } else if let Some(s) = source.as_str() {
+                                combined.push_str(s);
+                                combined.push('\n');
+                            }
+                        }
+                    }
+                }
+                if !combined.trim().is_empty() {
+                    return combined;
+                }
+            }
+        }
+        ipynb_json.to_string()
     }
 
     /// Wraps REPL input line for interactive Python console.
@@ -208,8 +306,20 @@ for p in os.environ.get("PYTHONPATH", "").split(os.pathsep):
     if p and p not in sys.path:
         sys.path.insert(0, p)
 
+for mod_name in ("pypole", "pole", "neoomir_pypole"):
+    try:
+        m = __import__(mod_name)
+        sys.modules.setdefault("pole", m)
+        sys.modules.setdefault("pypole", m)
+        sys.modules.setdefault("neoomir_pypole", m)
+    except ImportError:
+        pass
+
 try:
-    try:\n    from pypole import robot, turtle, робот, черепаха\nexcept ImportError:\n    from pole import robot, turtle, робот, черепаха
+    try:
+        from pypole import robot, turtle, робот, черепаха
+    except ImportError:
+        from pole import robot, turtle, робот, черепаха
     up = robot.up
     down = robot.down
     left = robot.left
