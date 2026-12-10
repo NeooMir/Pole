@@ -13,5 +13,5 @@ pub fn compile_source(source: &str) -> Result<VirtualMachine, String> {
     let tokens = lexer.tokenize()?;
     let mut parser = Parser::new(tokens);
     let program = parser.parse_program()?;
-    Ok(VirtualMachine::compile(&program))
+    VirtualMachine::compile(&program)
 }

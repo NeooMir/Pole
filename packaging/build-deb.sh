@@ -8,7 +8,7 @@ DIST_DIR="$ROOT_DIR/dist"
 
 WORK_DIR="/tmp/pole-deb-build"
 PACKAGE_NAME="pole"
-VERSION="1.3.0"
+VERSION="1.4.0"
 ARCH="amd64"
 
 echo "==> Building Pole release binary..."
@@ -59,6 +59,7 @@ cd "$WORK_DIR/pkg"
 tar -czf "$WORK_DIR/data.tar.gz" --exclude='./DEBIAN' .
 
 DEB_FILE="$DIST_DIR/${PACKAGE_NAME}_${VERSION}_${ARCH}.deb"
+rm -f "$DEB_FILE"
 ar rcs "$DEB_FILE" "$WORK_DIR/debian-binary" "$WORK_DIR/control.tar.gz" "$WORK_DIR/data.tar.gz"
 
 echo "==> DEB package created successfully:"

@@ -3,119 +3,269 @@ pub mod ipc;
 
 pub use engine::PluginEngine;
 
+use crate::ui::keybindings::Shortcut;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use std::time::{SystemTime, UNIX_EPOCH};
 
-#[derive(Debug, Clone)]
+fn default_version() -> String {
+    "1.0.0".to_string()
+}
+
+fn default_author() -> String {
+    "Неизвестный автор".to_string()
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PluginKeybindingSpec {
+    pub id: String,
+    #[serde(default)]
+    pub title: String,
+    pub shortcut: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snippet: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub python_snippet: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub console_exec: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ide_command: Option<String>,
+    #[serde(default = "default_true")]
+    pub emit_event: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PluginMetadata {
     pub id: String,
+    #[serde(default)]
     pub name: String,
+    #[serde(default = "default_version")]
     pub version: String,
+    #[serde(default = "default_author")]
     pub author: String,
+    #[serde(default)]
     pub description: String,
+    #[serde(default = "default_true")]
     pub enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entry: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keybindings: Vec<PluginKeybindingSpec>,
 }
 
 impl PluginMetadata {
     pub fn from_json(json: &str) -> Option<Self> {
-        let id = extract_json_field(json, "id")?;
-        let name = extract_json_field(json, "name").unwrap_or_else(|| id.clone());
-        let version = extract_json_field(json, "version").unwrap_or_else(|| "1.0.0".to_string());
-        let author = extract_json_field(json, "author").unwrap_or_else(|| "Неизвестный автор".to_string());
-        let description = extract_json_field(json, "description").unwrap_or_else(|| "".to_string());
-        let enabled = extract_json_bool(json, "enabled").unwrap_or(true);
-        let entry = extract_json_field(json, "entry");
-
-        Some(Self {
-            id,
-            name,
-            version,
-            author,
-            description,
-            enabled,
-            entry,
-        })
+        let mut meta: PluginMetadata = serde_json::from_str(json).ok()?;
+        if meta.id.trim().is_empty() {
+            return None;
+        }
+        if meta.name.trim().is_empty() {
+            meta.name = meta.id.clone();
+        }
+        Some(meta)
     }
 
     pub fn to_json(&self) -> String {
-        let entry_line = if let Some(ref e) = self.entry {
-            format!(",\n  \"entry\": \"{}\"", escape_json(e))
-        } else {
-            "".to_string()
-        };
-
-        format!(
-            "{{\n  \"id\": \"{}\",\n  \"name\": \"{}\",\n  \"version\": \"{}\",\n  \"author\": \"{}\",\n  \"description\": \"{}\",\n  \"enabled\": {}{}\n}}\n",
-            escape_json(&self.id),
-            escape_json(&self.name),
-            escape_json(&self.version),
-            escape_json(&self.author),
-            escape_json(&self.description),
-            self.enabled,
-            entry_line
-        )
+        let mut s = serde_json::to_string_pretty(self).unwrap_or_else(|_| "{}".to_string());
+        s.push('\n');
+        s
     }
 }
 
-fn extract_json_field(json: &str, field: &str) -> Option<String> {
-    let key = format!("\"{}\"", field);
-    let key_pos = json.find(&key)?;
-    let after_key = &json[key_pos + key.len()..];
-    let colon_pos = after_key.find(':')?;
-    let after_colon = after_key[colon_pos + 1..].trim_start();
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RegisteredPluginKeybinding {
+    pub plugin_id: String,
+    pub spec: PluginKeybindingSpec,
+    pub is_dynamic: bool,
+}
 
-    if !after_colon.starts_with('"') {
-        return None;
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PluginKeybindingEvent {
+    pub plugin_id: String,
+    pub id: String,
+    pub shortcut: String,
+    pub timestamp_ms: u64,
+}
+
+#[derive(Default)]
+pub struct PluginKeybindingRegistry {
+    bindings: Vec<RegisteredPluginKeybinding>,
+    events: HashMap<String, Vec<PluginKeybindingEvent>>,
+}
+
+static KB_REGISTRY: OnceLock<Mutex<PluginKeybindingRegistry>> = OnceLock::new();
+
+impl PluginKeybindingRegistry {
+    pub fn global() -> &'static Mutex<PluginKeybindingRegistry> {
+        KB_REGISTRY.get_or_init(|| Mutex::new(PluginKeybindingRegistry::default()))
     }
 
-    let mut result = String::new();
-    let mut chars = after_colon[1..].chars();
-    let mut escaped = false;
+    pub fn override_config_key(plugin_id: &str, binding_id: &str) -> String {
+        format!("plugin.{}.{}", plugin_id.trim(), binding_id.trim())
+    }
 
-    for c in chars.by_ref() {
-        if escaped {
-            match c {
-                'n' => result.push('\n'),
-                'r' => result.push('\r'),
-                't' => result.push('\t'),
-                '\\' => result.push('\\'),
-                '"' => result.push('"'),
-                other => result.push(other),
-            }
-            escaped = false;
-        } else if c == '\\' {
-            escaped = true;
-        } else if c == '"' {
-            return Some(result);
+    pub fn register(
+        plugin_id: &str,
+        mut spec: PluginKeybindingSpec,
+        is_dynamic: bool,
+    ) -> Result<Shortcut, String> {
+        let pid = plugin_id.trim();
+        let bid = spec.id.trim();
+        if pid.is_empty() {
+            return Err("Plugin id cannot be empty".to_string());
+        }
+        if bid.is_empty() {
+            return Err("Keybinding id cannot be empty".to_string());
+        }
+        let parsed = Shortcut::from_config_string(&spec.shortcut).ok_or_else(|| {
+            format!(
+                "Invalid shortcut '{}' for keybinding '{}.{}'",
+                spec.shortcut, pid, bid
+            )
+        })?;
+        spec.id = bid.to_string();
+        if spec.title.trim().is_empty() {
+            spec.title = spec.id.clone();
+        }
+        spec.shortcut = parsed.to_config_string();
+
+        let mut reg = Self::global().lock().unwrap();
+        if let Some(existing) = reg
+            .bindings
+            .iter_mut()
+            .find(|b| b.plugin_id == pid && b.spec.id == spec.id)
+        {
+            existing.spec = spec;
+            existing.is_dynamic = is_dynamic;
         } else {
-            result.push(c);
+            reg.bindings.push(RegisteredPluginKeybinding {
+                plugin_id: pid.to_string(),
+                spec,
+                is_dynamic,
+            });
+        }
+        Ok(parsed)
+    }
+
+    pub fn unregister(plugin_id: &str, binding_id: &str) -> bool {
+        let mut reg = Self::global().lock().unwrap();
+        let before = reg.bindings.len();
+        reg.bindings
+            .retain(|b| !(b.plugin_id == plugin_id.trim() && b.spec.id == binding_id.trim()));
+        reg.bindings.len() != before
+    }
+
+    pub fn clear_plugin(plugin_id: &str, dynamic_only: bool) -> usize {
+        let pid = plugin_id.trim();
+        let mut reg = Self::global().lock().unwrap();
+        let before = reg.bindings.len();
+        reg.bindings.retain(|b| {
+            if b.plugin_id != pid {
+                return true;
+            }
+            if dynamic_only {
+                !b.is_dynamic
+            } else {
+                false
+            }
+        });
+        if !dynamic_only {
+            reg.events.remove(pid);
+        }
+        before - reg.bindings.len()
+    }
+
+    pub fn sync_manifest_bindings(plugins: &[PluginMetadata]) {
+        let mut reg = Self::global().lock().unwrap();
+        // Keep dynamic bindings only for plugins that are still enabled
+        let enabled_ids: std::collections::HashSet<&str> = plugins
+            .iter()
+            .filter(|p| p.enabled)
+            .map(|p| p.id.as_str())
+            .collect();
+        reg.bindings
+            .retain(|b| b.is_dynamic && enabled_ids.contains(b.plugin_id.as_str()));
+
+        for meta in plugins {
+            if !meta.enabled {
+                continue;
+            }
+            for raw_spec in &meta.keybindings {
+                let bid = raw_spec.id.trim();
+                if bid.is_empty() {
+                    continue;
+                }
+                if let Some(parsed) = Shortcut::from_config_string(&raw_spec.shortcut) {
+                    let mut spec = raw_spec.clone();
+                    spec.id = bid.to_string();
+                    if spec.title.trim().is_empty() {
+                        spec.title = spec.id.clone();
+                    }
+                    spec.shortcut = parsed.to_config_string();
+                    // Do not overwrite a dynamic binding with the same id
+                    let already_dynamic = reg
+                        .bindings
+                        .iter()
+                        .any(|b| b.plugin_id == meta.id && b.spec.id == spec.id && b.is_dynamic);
+                    if !already_dynamic {
+                        reg.bindings.push(RegisteredPluginKeybinding {
+                            plugin_id: meta.id.clone(),
+                            spec,
+                            is_dynamic: false,
+                        });
+                    }
+                }
+            }
         }
     }
-    None
-}
 
-fn extract_json_bool(json: &str, field: &str) -> Option<bool> {
-    let key = format!("\"{}\"", field);
-    let key_pos = json.find(&key)?;
-    let after_key = &json[key_pos + key.len()..];
-    let colon_pos = after_key.find(':')?;
-    let after_colon = after_key[colon_pos + 1..].trim_start();
-
-    if after_colon.starts_with("true") {
-        Some(true)
-    } else if after_colon.starts_with("false") {
-        Some(false)
-    } else {
-        None
+    pub fn list_all() -> Vec<RegisteredPluginKeybinding> {
+        Self::global().lock().unwrap().bindings.clone()
     }
-}
 
-fn escape_json(s: &str) -> String {
-    s.replace('\\', "\\\\")
-        .replace('"', "\\\"")
-        .replace('\n', "\\n")
-        .replace('\r', "\\r")
-        .replace('\t', "\\t")
+    pub fn list_for_plugin(plugin_id: &str) -> Vec<RegisteredPluginKeybinding> {
+        let pid = plugin_id.trim();
+        Self::global()
+            .lock()
+            .unwrap()
+            .bindings
+            .iter()
+            .filter(|b| b.plugin_id == pid)
+            .cloned()
+            .collect()
+    }
+
+    pub fn push_event(plugin_id: &str, binding_id: &str, shortcut: &str) {
+        let pid = plugin_id.trim().to_string();
+        let ts = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        let ev = PluginKeybindingEvent {
+            plugin_id: pid.clone(),
+            id: binding_id.to_string(),
+            shortcut: shortcut.to_string(),
+            timestamp_ms: ts,
+        };
+        let mut reg = Self::global().lock().unwrap();
+        let queue = reg.events.entry(pid).or_default();
+        if queue.len() >= 256 {
+            queue.remove(0);
+        }
+        queue.push(ev);
+    }
+
+    pub fn poll_events(plugin_id: &str) -> Vec<PluginKeybindingEvent> {
+        let pid = plugin_id.trim();
+        let mut reg = Self::global().lock().unwrap();
+        reg.events.remove(pid).unwrap_or_default()
+    }
 }
 
 pub struct PluginManager;

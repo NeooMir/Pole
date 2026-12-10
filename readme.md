@@ -18,9 +18,19 @@ sudo dnf install pole
 * **Custom VM & Language:** Implements a bespoke scripting language with its own lexer, parser, AST, and Virtual Machine (`src/lang/`).
 * **Robot & Turtle Performers:** Built-in algorithmic robot execution environment and integrated turtle performer.
 * **Marginalia & Real-time Debugging:** Live gutter values for variables, conditions, and statements during step-by-step and continuous execution.
+* **Python & Jupyter Support:** Execute Python scripts and extract/run `.ipynb` Jupyter Notebook code cells seamlessly.
+* **Customizable & Plugin Keybindings:** Built-in command snippet shortcuts (no `Alt` required by default) plus full plugin keybinding registration via `plugin.json` and IPC.
 * **Vim Mode:** Native Vim keybindings for mouse-free, high-speed editing (`src/ui/vim_mode.rs`).
-* **IPC Plugins:** Extensible architecture using secure inter-process communication (`src/plugins/ipc.rs`).
-* **Linux-First Packaging:** Primary Meson build system with automated packaging for Flatpak, DEB, and RPM (`packaging/`).
+* **IPC Plugins & SDKs:** Extensible architecture using Unix Domain Socket IPC (`src/plugins/ipc.rs`) with official Rust (`crates/pole-plugin-api`) and Python ([PyPole](https://github.com/NeooMir/PyPole)) SDKs.
+* **Cross-Distro Packaging:** Primary Meson build system with automated packaging for RPM, DEB, Flatpak, Snap, and AppImage (`packaging/`).
+
+## Plugin Development & SDKs
+
+See **[docs/PLUGIN_DEVELOPMENT.md](docs/PLUGIN_DEVELOPMENT.md)** for the full English guide on writing Python and Rust plugins, creating `.plug` bundles, and registering plugin keybindings.
+
+- **Python SDK (`neoomir-pypole`)**: https://github.com/NeooMir/PyPole
+- **Python Example Plugin**: https://github.com/NeooMir/example-plugin
+- **Rust Example Plugin**: https://github.com/NeooMir/rust-example-plugin
 
 ## Build from Source
 
@@ -66,4 +76,4 @@ cargo build --release --target x86_64-pc-windows-gnu
 
 ## System Packages
 
-Ready-to-use build scripts are available in the `packaging/` directory for building Flatpak, Debian/Ubuntu (.deb), Fedora/RHEL (.rpm), and Windows (.zip with .exe) packages.
+Ready-to-use build scripts are available in the `packaging/` directory for building **RPM** (`.rpm`), **Debian/Ubuntu** (`.deb`), **Flatpak** (`.flatpak`), **Snap** (`.snap`), **AppImage** (`.AppImage`), and **Windows** (`.zip`) packages.

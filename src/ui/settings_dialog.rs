@@ -1,7 +1,7 @@
-use crate::plugins::PluginManager;
+use crate::plugins::{PluginKeybindingRegistry, PluginManager};
 use crate::ui::editor_view::EditorView;
 use crate::ui::i18n::Language;
-use crate::ui::keybindings::{prompt_shortcut_recording, KeybindingsConfig};
+use crate::ui::keybindings::{prompt_shortcut_recording, InsertCommand, KeybindingsConfig, Shortcut};
 use crate::ui::theme::ThemeId;
 use adw::prelude::*;
 use gtk::gio;
@@ -417,7 +417,98 @@ impl SettingsDialog {
         row_save.add_suffix(&btn_save);
         shortcuts_group.add(&row_save);
 
+        page_shortcuts.add(&shortcuts_group);
+
+        // Command Snippet Shortcuts (without Alt)
+        let snippets_group = adw::PreferencesGroup::new();
+        snippets_group.set_title(lang.tr("grp_sc_snippets"));
+        snippets_group.set_description(Some(lang.tr("desc_sc_snippets")));
+
+        let mut snippet_btns: Vec<(InsertCommand, gtk::Button)> = Vec::new();
+        for &cmd in InsertCommand::all() {
+            let row = adw::ActionRow::new();
+            let title = lang.tr(cmd.i18n_key()).to_string();
+            row.set_title(&title);
+            let btn = gtk::Button::with_label(&kb_cfg.borrow().get_insert(cmd).to_display_string());
+            btn.add_css_class("flat");
+            btn.set_valign(gtk::Align::Center);
+
+            let kb_clone = kb_cfg.clone();
+            let on_ch = on_change_kb.clone();
+            let btn_clone = btn.clone();
+            let win = win_sc.clone();
+            btn.connect_clicked(move |_| {
+                let kb_inner = kb_clone.clone();
+                let on_ch_inner = on_ch.clone();
+                let b = btn_clone.clone();
+                let current_sc = kb_inner.borrow().get_insert(cmd).clone();
+                prompt_shortcut_recording(&win, &title, &current_sc, is_en, move |sc| {
+                    b.set_label(&sc.to_display_string());
+                    kb_inner.borrow_mut().set_insert(cmd, sc);
+                    let _ = kb_inner.borrow().save();
+                    on_ch_inner();
+                });
+            });
+            row.add_suffix(&btn);
+            snippets_group.add(&row);
+            snippet_btns.push((cmd, btn));
+        }
+
+        page_shortcuts.add(&snippets_group);
+
+        // Plugin Keybindings (from plugin.json manifests or dynamic IPC)
+        let plugin_bindings = PluginKeybindingRegistry::list_all();
+        let mut plugin_btns: Vec<(String, gtk::Button)> = Vec::new();
+        if !plugin_bindings.is_empty() {
+            let plugin_bindings_group = adw::PreferencesGroup::new();
+            plugin_bindings_group.set_title(lang.tr("grp_sc_plugins"));
+            plugin_bindings_group.set_description(Some(lang.tr("desc_sc_plugins")));
+
+            for pb in plugin_bindings {
+                let row = adw::ActionRow::new();
+                let title = format!("{} • {}", pb.plugin_id, pb.spec.title);
+                row.set_title(&title);
+                let init_sc = kb_cfg
+                    .borrow()
+                    .effective_plugin_shortcut(&pb.plugin_id, &pb.spec.id, &pb.spec.shortcut)
+                    .unwrap_or_else(|| Shortcut::new(gtk::gdk::Key::F12, true, false, false));
+                let btn = gtk::Button::with_label(&init_sc.to_display_string());
+                btn.add_css_class("flat");
+                btn.set_valign(gtk::Align::Center);
+
+                let kb_clone = kb_cfg.clone();
+                let on_ch = on_change_kb.clone();
+                let btn_clone = btn.clone();
+                let win = win_sc.clone();
+                let pid = pb.plugin_id.clone();
+                let bid = pb.spec.id.clone();
+                let def_sc_str = pb.spec.shortcut.clone();
+                btn.connect_clicked(move |_| {
+                    let kb_inner = kb_clone.clone();
+                    let on_ch_inner = on_ch.clone();
+                    let b = btn_clone.clone();
+                    let current_sc = kb_inner
+                        .borrow()
+                        .effective_plugin_shortcut(&pid, &bid, &def_sc_str)
+                        .unwrap_or_else(|| Shortcut::new(gtk::gdk::Key::F12, true, false, false));
+                    let pid_save = pid.clone();
+                    let bid_save = bid.clone();
+                    prompt_shortcut_recording(&win, &title, &current_sc, is_en, move |sc| {
+                        b.set_label(&sc.to_display_string());
+                        kb_inner.borrow_mut().set_plugin_override(&pid_save, &bid_save, sc);
+                        let _ = kb_inner.borrow().save();
+                        on_ch_inner();
+                    });
+                });
+                row.add_suffix(&btn);
+                plugin_bindings_group.add(&row);
+                plugin_btns.push((pb.spec.shortcut, btn));
+            }
+            page_shortcuts.add(&plugin_bindings_group);
+        }
+
         // Reset shortcuts to default values
+        let reset_group = adw::PreferencesGroup::new();
         let btn_defaults = gtk::Button::with_label(lang.tr("btn_defaults"));
         btn_defaults.add_css_class("destructive-action");
         btn_defaults.set_halign(gtk::Align::Center);
@@ -430,6 +521,8 @@ impl SettingsDialog {
             let b_step = btn_step.clone();
             let b_reset = btn_reset.clone();
             let b_save = btn_save.clone();
+            let s_btns = snippet_btns.clone();
+            let p_btns = plugin_btns.clone();
             btn_defaults.connect_clicked(move |_| {
                 let def = KeybindingsConfig::default();
                 *kb_clone.borrow_mut() = def.clone();
@@ -438,12 +531,21 @@ impl SettingsDialog {
                 b_step.set_label(&def.step.to_display_string());
                 b_reset.set_label(&def.reset.to_display_string());
                 b_save.set_label(&def.save.to_display_string());
+                for (cmd, btn) in &s_btns {
+                    btn.set_label(&def.get_insert(*cmd).to_display_string());
+                }
+                for (def_sc_str, btn) in &p_btns {
+                    if let Some(sc) = Shortcut::from_config_string(def_sc_str) {
+                        btn.set_label(&sc.to_display_string());
+                    } else {
+                        btn.set_label(def_sc_str);
+                    }
+                }
                 on_ch();
             });
         }
-        shortcuts_group.add(&btn_defaults);
-
-        page_shortcuts.add(&shortcuts_group);
+        reset_group.add(&btn_defaults);
+        page_shortcuts.add(&reset_group);
         dialog.add(&page_shortcuts);
 
         //Extensions and plugins (.plug packages)

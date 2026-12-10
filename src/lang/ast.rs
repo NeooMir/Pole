@@ -9,6 +9,21 @@ pub enum VarType {
     Lit,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParamMode {
+    Arg,
+    Rez,
+    ArgRez,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParamDecl {
+    pub mode: ParamMode,
+    pub var_type: VarType,
+    pub is_array: bool,
+    pub name: String,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum BinOp {
     Add,
@@ -17,6 +32,7 @@ pub enum BinOp {
     Div,
     IntDiv,
     Mod,
+    Pow,
     Equal,
     NotEqual,
     Less,
@@ -30,6 +46,7 @@ pub enum BinOp {
 #[derive(Debug, Clone, PartialEq)]
 pub enum UnOp {
     Neg,
+    Pos,
     Not,
 }
 
@@ -44,7 +61,11 @@ pub enum RobotAction {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum PrintItem {
-    Expr(Expr),
+    Expr {
+        expr: Expr,
+        width: Option<Expr>,
+        precision: Option<Expr>,
+    },
     Newline,
 }
 
@@ -53,8 +74,22 @@ pub enum Expr {
     Int(i64),
     Float(f64),
     Bool(bool),
+    Char(char),
     String(String),
     Var(String),
+    Index {
+        target: Box<Expr>,
+        indices: Vec<Expr>,
+    },
+    Slice {
+        target: Box<Expr>,
+        start: Option<Box<Expr>>,
+        end: Option<Box<Expr>>,
+    },
+    FnCall {
+        name: String,
+        args: Vec<Expr>,
+    },
     Binary {
         op: BinOp,
         left: Box<Expr>,
@@ -72,6 +107,8 @@ pub enum Expr {
     RobotPaintedCheck {
         expect_painted: bool,
     },
+    RobotTemperature,
+    RobotRadiation,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -85,14 +122,30 @@ pub enum Stmt {
         expr: Expr,
         line: usize,
     },
+    AssignIndex {
+        var: String,
+        indices: Vec<Expr>,
+        expr: Expr,
+        line: usize,
+    },
     VarDecl {
-        names: Vec<String>,
+        items: Vec<(String, Option<Expr>)>,
         var_type: VarType,
+        line: usize,
+    },
+    ArrayDecl {
+        elem_type: VarType,
+        decls: Vec<(String, Vec<(Expr, Expr)>)>,
         line: usize,
     },
     If {
         cond: Expr,
         then_branch: Vec<Stmt>,
+        else_branch: Option<Vec<Stmt>>,
+        line: usize,
+    },
+    Choose {
+        branches: Vec<(Expr, Vec<Stmt>)>,
         else_branch: Option<Vec<Stmt>>,
         line: usize,
     },
@@ -106,6 +159,15 @@ pub enum Stmt {
         body: Vec<Stmt>,
         line: usize,
     },
+    RepeatUntil {
+        body: Vec<Stmt>,
+        cond: Expr,
+        line: usize,
+    },
+    InfiniteLoop {
+        body: Vec<Stmt>,
+        line: usize,
+    },
     For {
         var: String,
         from: Expr,
@@ -114,12 +176,24 @@ pub enum Stmt {
         body: Vec<Stmt>,
         line: usize,
     },
+    Break {
+        line: usize,
+    },
+    Assert {
+        cond: Expr,
+        line: usize,
+    },
+    Input {
+        vars: Vec<Expr>,
+        line: usize,
+    },
     Print {
         items: Vec<PrintItem>,
         line: usize,
     },
     Call {
         name: String,
+        args: Vec<Expr>,
         line: usize,
     },
 }
@@ -127,6 +201,10 @@ pub enum Stmt {
 #[derive(Debug, Clone)]
 pub struct Subroutine {
     pub name: String,
+    pub return_type: Option<VarType>,
+    pub params: Vec<ParamDecl>,
+    pub preconditions: Vec<(Expr, usize)>,
+    pub postconditions: Vec<(Expr, usize)>,
     pub body: Vec<Stmt>,
     pub line: usize,
 }
@@ -134,6 +212,8 @@ pub struct Subroutine {
 #[derive(Debug, Clone)]
 pub struct Program {
     pub uses_robot: bool,
+    pub globals: Vec<Stmt>,
     pub main_body: Vec<Stmt>,
+    pub main_alg: Option<Subroutine>,
     pub subroutines: Vec<Subroutine>,
 }

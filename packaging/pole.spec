@@ -1,5 +1,5 @@
 Name:           pole
-Version:        1.3.0
+Version:        1.4.0
 Release:        1%{?dist}
 Summary:        Pole educational programming environment (KuMir / Robot / Turtle)
 License:        MIT
@@ -68,5 +68,8 @@ install -m 644 %{_project_root}/LICENSE %{buildroot}%{_datadir}/licenses/pole/LI
 %{_datadir}/licenses/pole/LICENSE
 
 %changelog
+* Thu Dec 10 2026 NeoMir Team <contact@neomir.org> - 1.4.0-1
+- Release version 1.4.0 with Jupyter support, KuMir VM fixes, customizable snippet shortcuts, and Plugin Keybindings API.
+
 * Thu Nov 05 2026 NeoMir Team <contact@neomir.org> - 1.3.0-1
 - Release version 1.3.0 with Welcome screen, Python IPC support and MIT license.

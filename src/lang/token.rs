@@ -10,10 +10,25 @@ pub enum TokenKind {
     Log,        // boolean type
     Sim,        // char type
     Lit,        // string type
+    Tab,        // array modifier ('таб')
+    CelTab,     // int array ('целтаб')
+    VeshchTab,  // float array ('вещтаб')
+    LogTab,     // bool array ('логтаб')
+    SimTab,     // char array ('симтаб')
+    LitTab,     // string array ('литтаб')
+    Arg,        // 'арг'
+    Rez,        // 'рез'
+    ArgRez,     // 'аргрез'
+    Znach,      // 'знач'
+    Dano,       // 'дано'
+    Nado,       // 'надо'
+    Utv,        // 'утв'
     Esli,       // if statement
     To,         // then branch
     Inache,     // else branch
-    Vse,        // fi / end of if block
+    Vse,        // fi / end of if / switch block
+    Vybor,      // switch / choose ('выбор')
+    Pri,        // when / case ('при')
     Nc,         // loop start (begin cycle)
     Kc,         // loop end (end cycle)
     Poka,       // while loop condition
@@ -22,6 +37,7 @@ pub enum TokenKind {
     Ot,         // from (range start)
     Do,         // to (range end)
     Shag,       // step (range increment)
+    Vyhod,      // break / exit ('выход')
     Vyvod,      // output / print
     Vvod,       // input / read
     Ns,         // newline
@@ -34,41 +50,47 @@ pub enum TokenKind {
     Mod,        // modulo remainder
 
     // Robot performer commands & sensors
-    Vlevo,      // move left
-    Vpravo,     // move right
-    Vverh,      // move up
-    Vniz,       // move down
-    Zakrasit,   // paint current cell
-    Sleva,      // at left sensor
-    Sprava,     // at right sensor
-    Sverhu,     // at top sensor
-    Snizu,      // at bottom sensor
-    Svobodno,   // free path sensor
-    Stena,      // wall obstacle sensor
-    Kletka,     // cell
-    Zakrashena, // painted cell sensor
-    Chistaya,   // clean cell sensor
+    Vlevo,       // move left
+    Vpravo,      // move right
+    Vverh,       // move up
+    Vniz,        // move down
+    Zakrasit,    // paint current cell
+    Sleva,       // at left sensor
+    Sprava,      // at right sensor
+    Sverhu,      // at top sensor
+    Snizu,       // at bottom sensor
+    Svobodno,    // free path sensor
+    Stena,       // wall obstacle sensor
+    Kletka,      // cell
+    Zakrashena,  // painted cell sensor
+    Chistaya,    // clean cell sensor
+    Temperatura, // temperature sensor
+    Radiaciya,   // radiation sensor
 
     // Literals and Identifiers
     Ident(String),
     IntNumber(i64),
     FloatNumber(f64),
+    CharLit(char),
     StringLit(String),
 
     // Symbols & Operators
     Assign,     // :=
     Equal,      // =
-    NotEqual,   // <>
+    NotEqual,   // <> or != or ≠
     Less,       // <
     Greater,    // >
-    LessEq,     // <=
-    GreaterEq,  // >=
+    LessEq,     // <= or ≤
+    GreaterEq,  // >= or ≥
     Plus,       // +
     Minus,      // -
     Star,       // *
+    Power,      // **
     Slash,      // /
     LParen,     // (
     RParen,     // )
+    LBracket,   // [
+    RBracket,   // ]
     Comma,      // ,
     Colon,      // :
     Semicolon,  // ;
@@ -118,6 +140,10 @@ impl<'a> Lexer<'a> {
 
     fn peek_next(&self) -> Option<char> {
         self.chars.get(self.pos + 1).map(|&(_, _, c)| c)
+    }
+
+    fn peek_at(&self, offset: usize) -> Option<char> {
+        self.chars.get(self.pos + offset).map(|&(_, _, c)| c)
     }
 
     fn advance(&mut self) -> Option<(usize, usize, char)> {
@@ -170,7 +196,7 @@ impl<'a> Lexer<'a> {
                 continue;
             }
 
-            // String literal
+            // String or char literal
             if ch == '"' || ch == '\'' {
                 tokens.push(self.read_string(ch, line, col)?);
                 continue;
@@ -189,6 +215,12 @@ impl<'a> Lexer<'a> {
                 tokens.push(Token { kind: TokenKind::NotEqual, line, col });
                 continue;
             }
+            if ch == '!' && self.peek_next() == Some('=') {
+                self.advance();
+                self.advance();
+                tokens.push(Token { kind: TokenKind::NotEqual, line, col });
+                continue;
+            }
             if ch == '<' && self.peek_next() == Some('=') {
                 self.advance();
                 self.advance();
@@ -201,18 +233,29 @@ impl<'a> Lexer<'a> {
                 tokens.push(Token { kind: TokenKind::GreaterEq, line, col });
                 continue;
             }
+            if ch == '*' && self.peek_next() == Some('*') {
+                self.advance();
+                self.advance();
+                tokens.push(Token { kind: TokenKind::Power, line, col });
+                continue;
+            }
 
-            // Single-character symbols and operators
+            // Single-character symbols and operators (including Unicode math symbols)
             match ch {
                 '=' => { self.advance(); tokens.push(Token { kind: TokenKind::Equal, line, col }); }
+                '≠' => { self.advance(); tokens.push(Token { kind: TokenKind::NotEqual, line, col }); }
                 '<' => { self.advance(); tokens.push(Token { kind: TokenKind::Less, line, col }); }
                 '>' => { self.advance(); tokens.push(Token { kind: TokenKind::Greater, line, col }); }
+                '≤' => { self.advance(); tokens.push(Token { kind: TokenKind::LessEq, line, col }); }
+                '≥' => { self.advance(); tokens.push(Token { kind: TokenKind::GreaterEq, line, col }); }
                 '+' => { self.advance(); tokens.push(Token { kind: TokenKind::Plus, line, col }); }
-                '-' => { self.advance(); tokens.push(Token { kind: TokenKind::Minus, line, col }); }
-                '*' => { self.advance(); tokens.push(Token { kind: TokenKind::Star, line, col }); }
+                '-' | '−' => { self.advance(); tokens.push(Token { kind: TokenKind::Minus, line, col }); }
+                '*' | '×' => { self.advance(); tokens.push(Token { kind: TokenKind::Star, line, col }); }
                 '/' => { self.advance(); tokens.push(Token { kind: TokenKind::Slash, line, col }); }
                 '(' => { self.advance(); tokens.push(Token { kind: TokenKind::LParen, line, col }); }
                 ')' => { self.advance(); tokens.push(Token { kind: TokenKind::RParen, line, col }); }
+                '[' => { self.advance(); tokens.push(Token { kind: TokenKind::LBracket, line, col }); }
+                ']' => { self.advance(); tokens.push(Token { kind: TokenKind::RBracket, line, col }); }
                 ',' => { self.advance(); tokens.push(Token { kind: TokenKind::Comma, line, col }); }
                 ':' => { self.advance(); tokens.push(Token { kind: TokenKind::Colon, line, col }); }
                 ';' => { self.advance(); tokens.push(Token { kind: TokenKind::Semicolon, line, col }); }
@@ -220,8 +263,10 @@ impl<'a> Lexer<'a> {
                     tokens.push(self.read_ident_or_keyword(line, col));
                 }
                 _ => {
-                    self.advance();
-                    // Unknown symbol, skip silently
+                    return Err(format!(
+                        "Неизвестный символ '{}' на строке {}, позиция {}",
+                        ch, line, col
+                    ));
                 }
             }
         }
@@ -248,11 +293,37 @@ impl<'a> Lexer<'a> {
             }
         }
 
+        // Support optional scientific notation: e.g. 1e5, 2.5e-3, 1E+4
+        if matches!(self.peek(), Some('e' | 'E')) {
+            let next_is_sign_digit = matches!(self.peek_next(), Some('+' | '-'))
+                && self.peek_at(2).map_or(false, |c| c.is_ascii_digit());
+            let next_is_digit = self.peek_next().map_or(false, |c| c.is_ascii_digit());
+            if next_is_digit || next_is_sign_digit {
+                is_float = true;
+                s.push(self.advance().unwrap().2); // 'e' or 'E'
+                if matches!(self.peek(), Some('+' | '-')) {
+                    s.push(self.advance().unwrap().2);
+                }
+                while let Some(c) = self.peek() {
+                    if c.is_ascii_digit() {
+                        s.push(c);
+                        self.advance();
+                    } else {
+                        break;
+                    }
+                }
+            }
+        }
+
         if is_float {
-            let val = s.parse::<f64>().map_err(|e| format!("Invalid float number '{}': {}", s, e))?;
+            let val = s
+                .parse::<f64>()
+                .map_err(|e| format!("Некорректное вещественное число '{}' на строке {}: {}", s, line, e))?;
             Ok(Token { kind: TokenKind::FloatNumber(val), line, col })
         } else {
-            let val = s.parse::<i64>().map_err(|e| format!("Invalid integer number '{}': {}", s, e))?;
+            let val = s
+                .parse::<i64>()
+                .map_err(|e| format!("Некорректное целое число '{}' на строке {}: {}", s, line, e))?;
             Ok(Token { kind: TokenKind::IntNumber(val), line, col })
         }
     }
@@ -264,16 +335,35 @@ impl<'a> Lexer<'a> {
         while let Some(c) = self.peek() {
             if c == quote {
                 self.advance(); // consume close quote
+                if quote == '\'' && s.chars().count() == 1 {
+                    return Ok(Token {
+                        kind: TokenKind::CharLit(s.chars().next().unwrap()),
+                        line,
+                        col,
+                    });
+                }
                 return Ok(Token { kind: TokenKind::StringLit(s), line, col });
             } else if c == '\n' {
-                return Err(format!("Unterminated string literal on line {}", line));
+                return Err(format!("Незакрытый строковый литерал на строке {}", line));
+            } else if c == '\\' {
+                self.advance();
+                match self.peek() {
+                    Some('n') => { self.advance(); s.push('\n'); }
+                    Some('t') => { self.advance(); s.push('\t'); }
+                    Some('r') => { self.advance(); s.push('\r'); }
+                    Some('\\') => { self.advance(); s.push('\\'); }
+                    Some('"') => { self.advance(); s.push('"'); }
+                    Some('\'') => { self.advance(); s.push('\''); }
+                    Some(other) => { self.advance(); s.push(other); }
+                    None => return Err(format!("Незакрытый строковый литерал в конце файла на строке {}", line)),
+                }
             } else {
                 s.push(c);
                 self.advance();
             }
         }
 
-        Err(format!("Unterminated string literal at EOF on line {}", line))
+        Err(format!("Незакрытый строковый литерал в конце файла на строке {}", line))
     }
 
     fn read_ident_or_keyword(&mut self, line: usize, col: usize) -> Token {
@@ -299,10 +389,25 @@ impl<'a> Lexer<'a> {
             "лог" | "bool" => TokenKind::Log,
             "сим" | "char" => TokenKind::Sim,
             "лит" | "string" => TokenKind::Lit,
+            "таб" | "tab" => TokenKind::Tab,
+            "целтаб" => TokenKind::CelTab,
+            "вещтаб" => TokenKind::VeshchTab,
+            "логтаб" => TokenKind::LogTab,
+            "симтаб" => TokenKind::SimTab,
+            "литтаб" => TokenKind::LitTab,
+            "арг" => TokenKind::Arg,
+            "рез" => TokenKind::Rez,
+            "аргрез" => TokenKind::ArgRez,
+            "знач" => TokenKind::Znach,
+            "дано" | "given" => TokenKind::Dano,
+            "надо" | "needed" => TokenKind::Nado,
+            "утв" | "assert" => TokenKind::Utv,
             "если" | "if" => TokenKind::Esli,
             "то" | "then" => TokenKind::To,
             "иначе" | "else" => TokenKind::Inache,
             "все" | "всё" | "fi" => TokenKind::Vse,
+            "выбор" | "choose" | "switch" => TokenKind::Vybor,
+            "при" | "when" | "case" => TokenKind::Pri,
             "нц" | "loop" => TokenKind::Nc,
             "кц" | "pool" => TokenKind::Kc,
             "пока" | "while" => TokenKind::Poka,
@@ -311,6 +416,7 @@ impl<'a> Lexer<'a> {
             "от" | "from" => TokenKind::Ot,
             "до" | "to" => TokenKind::Do,
             "шаг" | "step" => TokenKind::Shag,
+            "выход" | "exit" | "break" => TokenKind::Vyhod,
             "вывод" | "print" | "output" => TokenKind::Vyvod,
             "ввод" | "input" => TokenKind::Vvod,
             "нс" | "newline" => TokenKind::Ns,
@@ -337,9 +443,8 @@ impl<'a> Lexer<'a> {
             "клетка" | "cell" => TokenKind::Kletka,
             "закрашена" | "painted" => TokenKind::Zakrashena,
             "чистая" | "clean" => TokenKind::Chistaya,
-
-            // KuMir annotations (ignored)
-            "дано" | "надо" | "утв" | "given" | "needed" | "assert" => TokenKind::Ident(lower),
+            "температура" | "temperature" => TokenKind::Temperatura,
+            "радиация" | "radiation" => TokenKind::Radiaciya,
 
             _ => TokenKind::Ident(s),
         };

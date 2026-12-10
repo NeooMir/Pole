@@ -29,7 +29,6 @@ impl SyntaxMode {
     }
 }
 
-
 pub struct EditorView {
     pub container: gtk::Box,
     pub text_view: gtk::TextView,
@@ -194,8 +193,8 @@ impl EditorView {
         let vim_key = vim.clone();
         let buf_key = buffer.clone();
         let tv_key = text_view.clone();
-        key_controller.connect_key_pressed(move |_, keyval, _keycode, _state| {
-            vim_key.handle_key(keyval, &buf_key, &tv_key)
+        key_controller.connect_key_pressed(move |_, keyval, _keycode, state| {
+            vim_key.handle_key(keyval, state, &buf_key, &tv_key)
         });
         text_view.add_controller(key_controller);
 
@@ -282,12 +281,20 @@ impl EditorView {
         }
     }
 
-    pub fn update_gutter(&self) {
-        let line_count = self.buffer.line_count().max(1);
+    fn format_line_numbers(line_count: i32) -> String {
         let mut numbers_str = String::new();
         for i in 1..=line_count {
-            numbers_str.push_str(&format!("{:>3}\n", i));
+            if i > 1 {
+                numbers_str.push('\n');
+            }
+            numbers_str.push_str(&format!("{:>3}", i));
         }
+        numbers_str
+    }
+
+    pub fn update_gutter(&self) {
+        let line_count = self.buffer.line_count().max(1);
+        let numbers_str = Self::format_line_numbers(line_count);
         self.line_numbers_buffer.set_text(&numbers_str);
         let start = self.line_numbers_buffer.start_iter();
         let end = self.line_numbers_buffer.end_iter();
@@ -308,20 +315,14 @@ impl EditorView {
         self.buffer.connect_changed(move |buffer| {
             // Update line numbers
             let line_count = buffer.line_count().max(1);
-            let mut numbers_str = String::new();
-            for i in 1..=line_count {
-                numbers_str.push_str(&format!("{:>3}\n", i));
-            }
+            let numbers_str = Self::format_line_numbers(line_count);
             gutter_buf.set_text(&numbers_str);
             let start = gutter_buf.start_iter();
             let end = gutter_buf.end_iter();
             gutter_buf.apply_tag(&line_tag, &start, &end);
 
             // Keep marginalia buffer lines aligned with editor line count
-            let mut blank_marg = String::new();
-            for _ in 1..=line_count {
-                blank_marg.push('\n');
-            }
+            let blank_marg = "\n".repeat((line_count as usize).saturating_sub(1));
             marg_buf.set_text(&blank_marg);
 
             // Re-apply syntax highlighting
@@ -373,13 +374,23 @@ impl EditorView {
         let text = buffer.text(&start, &end, true).to_string();
 
         let kumir_keywords = [
-            "алг", "нач", "кон", "исп", "использовать", "цел", "вещ", "лог", "сим", "лит",
-            "если", "то", "иначе", "все", "всё", "нц", "кц", "пока", "раз", "для", "от", "до",
-            "шаг", "вывод", "ввод", "нс", "да", "нет", "и", "или", "не", "div", "mod",
+            "алг", "нач", "кон", "исп", "использовать",
+            "цел", "вещ", "лог", "сим", "лит", "таб",
+            "целтаб", "вещтаб", "логтаб", "симтаб", "литтаб",
+            "арг", "рез", "аргрез", "знач", "дано", "надо", "утв",
+            "если", "то", "иначе", "все", "всё",
+            "выбор", "при", "выход",
+            "нц", "кц", "пока", "раз", "для", "от", "до", "шаг",
+            "вывод", "ввод", "нс", "да", "нет", "и", "или", "не", "div", "mod",
             // English equivalents
-            "alg", "begin", "end", "use", "int", "float", "bool", "char", "string",
-            "if", "then", "else", "fi", "loop", "pool", "while", "times", "for", "from", "to",
-            "step", "output", "print", "input", "newline", "true", "false", "and", "or", "not",
+            "alg", "begin", "end", "use",
+            "int", "float", "bool", "char", "string", "tab",
+            "inttab", "floattab", "booltab", "chartab", "strtab",
+            "arg", "res", "argres", "retval", "given", "needed", "assert",
+            "if", "then", "else", "fi", "choose", "when", "case", "break", "exit",
+            "loop", "pool", "while", "times", "for", "from", "to", "step",
+            "output", "print", "write", "writeln", "input", "read",
+            "newline", "true", "false", "and", "or", "not",
         ];
 
         let python_keywords = [
@@ -399,6 +410,15 @@ impl EditorView {
             "сверху_стена", "снизу_стена", "слева_стена", "справа_стена",
             "клетка_закрашена", "клетка_чистая", "температура", "радиация",
             "free", "wall", "painted", "clean", "cell_painted", "cell_clean",
+            "temperature", "radiation",
+            // Math & string built-ins
+            "abs", "iabs", "round", "округл", "sign", "знак", "sqrt", "корень",
+            "sin", "cos", "tg", "ctg", "tan", "cot", "arcsin", "arccos", "arctg", "atan",
+            "ln", "lg", "log10", "exp", "min", "max", "imin", "imax", "мин", "макс",
+            "rnd", "irnd", "длин", "поз", "код", "юникод", "символ", "из_юникода",
+            "верхний_регистр", "нижний_регистр", "цел_в_лит", "вещ_в_лит", "лит_в_цел", "лит_в_вещ",
+            "вставить", "удалить", "заменить",
+            // Python built-ins
             "print", "range", "len", "int", "str", "float", "list", "dict", "set", "bool", "input", "open",
         ];
 
@@ -411,7 +431,7 @@ impl EditorView {
 
             // Comments
             let is_comment = match mode {
-                SyntaxMode::Kumir => c == '|',
+                SyntaxMode::Kumir => c == '|' || (c == '/' && i + 1 < len && chars[i + 1] == '/'),
                 SyntaxMode::Python | SyntaxMode::Jupyter => c == '#' || c == '|',
             };
             if is_comment {
@@ -425,11 +445,8 @@ impl EditorView {
                 continue;
             }
 
-            // Strings
-            let is_string_start = match mode {
-                SyntaxMode::Kumir => c == '"',
-                SyntaxMode::Python | SyntaxMode::Jupyter => c == '"' || c == '\'',
-            };
+            // Strings and char literals
+            let is_string_start = c == '"' || c == '\'';
             if is_string_start {
                 let quote = c;
                 let start_idx = i;
@@ -450,11 +467,25 @@ impl EditorView {
                 continue;
             }
 
-            // Numbers
+            // Numbers (including floats and scientific notation)
             if c.is_ascii_digit() {
                 let start_idx = i;
                 while i < len && (chars[i].is_ascii_digit() || chars[i] == '.') {
                     i += 1;
+                }
+                if i < len && (chars[i] == 'e' || chars[i] == 'E') {
+                    let save_i = i;
+                    i += 1;
+                    if i < len && (chars[i] == '+' || chars[i] == '-') {
+                        i += 1;
+                    }
+                    if i < len && chars[i].is_ascii_digit() {
+                        while i < len && chars[i].is_ascii_digit() {
+                            i += 1;
+                        }
+                    } else {
+                        i = save_i;
+                    }
                 }
                 let start_iter = buffer.iter_at_offset(start_idx as i32);
                 let end_iter = buffer.iter_at_offset(i as i32);
@@ -515,11 +546,13 @@ impl EditorView {
         let line_count = self.buffer.line_count().max(1);
         let mut out = String::new();
         for i in 1..=line_count {
+            if i > 1 {
+                out.push('\n');
+            }
             let line_idx = i as usize;
             if let Some(val) = map.get(&line_idx) {
                 out.push_str(val);
             }
-            out.push('\n');
         }
         self.marginalia_buffer.set_text(&out);
         let start = self.marginalia_buffer.start_iter();
@@ -528,17 +561,41 @@ impl EditorView {
     }
 
     pub fn clear_marginalia(&self) {
-        let line_count = self.buffer.line_count().max(1);
-        let mut out = String::new();
-        for _ in 1..=line_count {
-            out.push('\n');
-        }
+        let line_count = self.buffer.line_count().max(1) as usize;
+        let out = "\n".repeat(line_count.saturating_sub(1));
         self.marginalia_buffer.set_text(&out);
     }
 
     pub fn insert_at_cursor(&self, text: &str) {
-        self.buffer.insert_at_cursor(text);
+        self.insert_snippet(text);
+    }
+
+    pub fn insert_snippet(&self, template: &str) {
+        self.buffer.begin_user_action();
+        self.buffer.delete_selection(true, true);
+
+        let mark = self.buffer.get_insert();
+        let cursor_iter = self.buffer.iter_at_mark(&mark);
+        let mut line_start = cursor_iter;
+        line_start.set_line_offset(0);
+        let mut line_end = line_start;
+        if !line_end.ends_line() {
+            line_end.forward_to_line_end();
+        }
+        let line_text = self.buffer.text(&line_start, &line_end, false).to_string();
+        let indent: String = line_text.chars().take_while(|c| *c == ' ' || *c == '\t').collect();
+
+        let (formatted, cursor_offset) = format_snippet_with_indent(template, &indent);
+        let insert_char_offset = cursor_iter.offset();
+        let mut iter = cursor_iter;
+        self.buffer.insert(&mut iter, &formatted);
+        self.buffer.end_user_action();
+
+        let target_iter = self.buffer.iter_at_offset(insert_char_offset + cursor_offset as i32);
+        self.buffer.place_cursor(&target_iter);
+        self.text_view.scroll_to_mark(&self.buffer.get_insert(), 0.0, false, 0.0, 0.0);
         self.text_view.grab_focus();
+        self.vim.enter_insert_mode();
     }
 
     pub fn highlight_line(&self, line: Option<usize>) {
@@ -568,5 +625,32 @@ impl EditorView {
                 }
             }
         }
+    }
+}
+
+pub fn format_snippet_with_indent(template: &str, indent: &str) -> (String, usize) {
+    let mut out = String::new();
+    if !indent.is_empty() && template.contains('\n') {
+        let segments: Vec<&str> = template.split('\n').collect();
+        for (idx, seg) in segments.iter().enumerate() {
+            if idx > 0 {
+                out.push('\n');
+                if !seg.is_empty() {
+                    out.push_str(indent);
+                }
+            }
+            out.push_str(seg);
+        }
+    } else {
+        out.push_str(template);
+    }
+
+    if let Some(pos) = out.find("$CURSOR") {
+        let cursor_chars = out[..pos].chars().count();
+        let cleaned = format!("{}{}", &out[..pos], &out[pos + "$CURSOR".len()..]);
+        (cleaned, cursor_chars)
+    } else {
+        let cursor_chars = out.chars().count();
+        (out, cursor_chars)
     }
 }

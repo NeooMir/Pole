@@ -4,7 +4,6 @@
     <mapping directory="" vcs="Git" />
     <mapping directory="$PROJECT_DIR$/flathub" vcs="Git" />
     <mapping directory="$PROJECT_DIR$/plugins" vcs="Git" />
-    <mapping directory="$PROJECT_DIR$/plugins/example-plugin" vcs="Git" />
     <mapping directory="$PROJECT_DIR$/python" vcs="Git" />
   </component>
 </project>

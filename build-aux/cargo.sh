@@ -22,17 +22,24 @@ elif [ -n "$CARGO_HOME" ]; then
     export CARGO_HOME="$CARGO_HOME"
 fi
 
-if [ "$BUILDTYPE" = "release" ]; then
-    CARGO_ARGS+=(--release)
-    BIN_DIR="release"
-else
-    BIN_DIR="debug"
-fi
+case "$BUILDTYPE" in
+    release|debugoptimized|minsize)
+        CARGO_ARGS+=(--release)
+        BIN_DIR="release"
+        ;;
+    *)
+        BIN_DIR="debug"
+        ;;
+esac
 
 cargo build "${CARGO_ARGS[@]}"
 
 if [ -f "$CARGO_TARGET_DIR/$BIN_DIR/${APP_BIN}.exe" ]; then
-    cp "$CARGO_TARGET_DIR/$BIN_DIR/${APP_BIN}.exe" "$OUTPUT"
+    SRC_BIN="$CARGO_TARGET_DIR/$BIN_DIR/${APP_BIN}.exe"
 else
-    cp "$CARGO_TARGET_DIR/$BIN_DIR/$APP_BIN" "$OUTPUT"
+    SRC_BIN="$CARGO_TARGET_DIR/$BIN_DIR/$APP_BIN"
+fi
+
+if ! cmp -s "$SRC_BIN" "$OUTPUT"; then
+    cp "$SRC_BIN" "$OUTPUT"
 fi

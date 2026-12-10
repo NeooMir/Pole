@@ -18,3 +18,5 @@ __pycache__/
 *.plug
 *.so
 /Pole/
+/flathub/
+/_build_check/

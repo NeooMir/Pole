@@ -52,22 +52,18 @@ impl RobotFieldView {
                 return;
             }
 
-            let mut col = (rel_x / cell_size) as usize;
-            let mut row = (rel_y / cell_size) as usize;
+            let col = (rel_x / cell_size) as usize;
+            let row = (rel_y / cell_size) as usize;
 
-            // ---- expand field if click is outside current bounds ----
+            // Expand field if click is outside current bounds (cap reasonable max size to prevent OOM)
             if col >= f.width || row >= f.height {
-                // expand at least to the clicked cell + 1
-                let new_w = (col + 1).max(f.width);
-                let new_h = (row + 1).max(f.height);
+                let new_w = (col + 1).max(f.width).min(100);
+                let new_h = (row + 1).max(f.height).min(100);
+                if col >= new_w || row >= new_h {
+                    return;
+                }
                 f.expand(new_w, new_h);
-                // recompute layout after size change
-                // (cell_size may change, but we keep the old size for simplicity)
             }
-
-            // Update col/row after possible expansion (size may only change if expand increased dimensions)
-            col = (rel_x / cell_size) as usize;
-            row = (rel_y / cell_size) as usize;
 
             match button {
                 1 => {
@@ -177,7 +173,7 @@ impl RobotFieldView {
         cr.set_line_cap(gtk::cairo::LineCap::Round);
 
         for r in 0..field.h_walls.len() {
-            for c in 0..field.width {
+            for c in 0..field.h_walls[r].len() {
                 if field.h_walls[r][c] {
                     let x1 = offset_x + c as f64 * cell_size;
                     let x2 = x1 + cell_size;
@@ -190,8 +186,8 @@ impl RobotFieldView {
         }
 
         // Draw internal vertical walls
-        for r in 0..field.height {
-            for c in 0..field.v_walls[0].len() {
+        for r in 0..field.v_walls.len() {
+            for c in 0..field.v_walls[r].len() {
                 if field.v_walls[r][c] {
                     let x = offset_x + (c + 1) as f64 * cell_size;
                     let y1 = offset_y + r as f64 * cell_size;

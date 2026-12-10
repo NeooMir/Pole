@@ -1,3 +1,4 @@
+use crate::plugins::{PluginKeybindingRegistry, PluginKeybindingSpec};
 use crate::robot::{Direction, RobotField};
 use crate::ui::console_view::ConsoleView;
 use crate::ui::field_view::RobotFieldView;
@@ -140,13 +141,13 @@ impl IpcServer {
                 let _ = writeln!(writer, "{}", resp);
                 let _ = writer.flush();
             } else {
-                let _ = writeln!(writer, "{{\"status\":\"error\",\"message\":\"timeout\"}}");
+                let _ = writeln!(writer, r#"{{"status":"error","message":"timeout"}}"#);
                 let _ = writer.flush();
             }
         }
     }
 
-    fn handle_command(
+    pub(crate) fn handle_command(
         raw_cmd: &str,
         field: &Rc<RefCell<RobotField>>,
         field_view: &Rc<RobotFieldView>,
@@ -156,15 +157,24 @@ impl IpcServer {
         status: &gtk::Label,
     ) -> String {
         let cmd = raw_cmd.trim();
+        let parsed_json: Option<serde_json::Value> = if cmd.starts_with('{') {
+            serde_json::from_str(cmd).ok()
+        } else {
+            None
+        };
 
         // Extract command name from JSON or text string
         let cmd_name = if cmd.starts_with('{') {
-            extract_cmd_val(cmd, "cmd")
-                .or_else(|| extract_cmd_val(cmd, "command"))
+            extract_cmd_val(parsed_json.as_ref(), "cmd")
+                .or_else(|| extract_cmd_val(parsed_json.as_ref(), "command"))
                 .unwrap_or_else(|| "unknown".to_string())
         } else {
             cmd.to_string()
         };
+
+        if let Some(kb_resp) = Self::handle_keybinding_command(&cmd_name, parsed_json.as_ref()) {
+            return kb_resp;
+        }
 
         match cmd_name.as_str() {
             // Robot movement and actions
@@ -281,8 +291,8 @@ impl IpcServer {
 
             // Turtle commands
             "turtle_forward" | "forward" | "вперед" | "вперёд" | "шаг" => {
-                let dist = extract_cmd_num(cmd, "dist")
-                    .or_else(|| extract_cmd_num(cmd, "distance"))
+                let dist = extract_cmd_num(parsed_json.as_ref(), "dist")
+                    .or_else(|| extract_cmd_num(parsed_json.as_ref(), "distance"))
                     .unwrap_or(50.0);
                 let mut t = turtle.borrow_mut();
                 t.forward(dist);
@@ -290,11 +300,11 @@ impl IpcServer {
                 let msg = format!("Черепаха: вперёд ({:.0}), поз: ({:.0}, {:.0})", dist, t.x, t.y);
                 console.log_action(&msg);
                 status.set_text(&msg);
-                format!(r#"{{"status":"ok","x":{:.1},"y":{:.1},"angle":{:.1}}}"#, t.x, t.y, t.angle)
+                serde_json::json!({"status": "ok", "x": t.x, "y": t.y, "angle": t.angle}).to_string()
             }
             "turtle_backward" | "backward" | "назад" => {
-                let dist = extract_cmd_num(cmd, "dist")
-                    .or_else(|| extract_cmd_num(cmd, "distance"))
+                let dist = extract_cmd_num(parsed_json.as_ref(), "dist")
+                    .or_else(|| extract_cmd_num(parsed_json.as_ref(), "distance"))
                     .unwrap_or(50.0);
                 let mut t = turtle.borrow_mut();
                 t.backward(dist);
@@ -302,11 +312,11 @@ impl IpcServer {
                 let msg = format!("Черепаха: назад ({:.0}), поз: ({:.0}, {:.0})", dist, t.x, t.y);
                 console.log_action(&msg);
                 status.set_text(&msg);
-                format!(r#"{{"status":"ok","x":{:.1},"y":{:.1},"angle":{:.1}}}"#, t.x, t.y, t.angle)
+                serde_json::json!({"status": "ok", "x": t.x, "y": t.y, "angle": t.angle}).to_string()
             }
             "turtle_left" | "turn_left" | "влево" | "налево" | "поворот_влево" => {
-                let deg = extract_cmd_num(cmd, "angle")
-                    .or_else(|| extract_cmd_num(cmd, "deg"))
+                let deg = extract_cmd_num(parsed_json.as_ref(), "angle")
+                    .or_else(|| extract_cmd_num(parsed_json.as_ref(), "deg"))
                     .unwrap_or(90.0);
                 let mut t = turtle.borrow_mut();
                 t.turn_left(deg);
@@ -314,11 +324,11 @@ impl IpcServer {
                 let msg = format!("Черепаха: поворот влево ({:.0}°), угол: {:.0}°", deg, t.angle);
                 console.log_action(&msg);
                 status.set_text(&msg);
-                format!(r#"{{"status":"ok","angle":{:.1}}}"#, t.angle)
+                serde_json::json!({"status": "ok", "angle": t.angle}).to_string()
             }
             "turtle_right" | "turn_right" | "вправо" | "направо" | "поворот_вправо" => {
-                let deg = extract_cmd_num(cmd, "angle")
-                    .or_else(|| extract_cmd_num(cmd, "deg"))
+                let deg = extract_cmd_num(parsed_json.as_ref(), "angle")
+                    .or_else(|| extract_cmd_num(parsed_json.as_ref(), "deg"))
                     .unwrap_or(90.0);
                 let mut t = turtle.borrow_mut();
                 t.turn_right(deg);
@@ -326,7 +336,7 @@ impl IpcServer {
                 let msg = format!("Черепаха: поворот вправо ({:.0}°), угол: {:.0}°", deg, t.angle);
                 console.log_action(&msg);
                 status.set_text(&msg);
-                format!(r#"{{"status":"ok","angle":{:.1}}}"#, t.angle)
+                serde_json::json!({"status": "ok", "angle": t.angle}).to_string()
             }
             "turtle_pen_down" | "pen_down" | "опустить_хвост" | "опусти_хвост" | "перо_вниз" => {
                 let mut t = turtle.borrow_mut();
@@ -372,7 +382,7 @@ impl IpcServer {
                     let msg = format!("Черепаха: шаг назад, поз: ({:.0}, {:.0})", t.x, t.y);
                     console.log_action(&msg);
                     status.set_text(&msg);
-                    format!(r#"{{"status":"ok","x":{:.1},"y":{:.1},"angle":{:.1}}}"#, t.x, t.y, t.angle)
+                    serde_json::json!({"status": "ok", "x": t.x, "y": t.y, "angle": t.angle}).to_string()
                 } else {
                     let msg = "Черепаха уже в начальной точке".to_string();
                     console.log_action(&msg);
@@ -382,91 +392,194 @@ impl IpcServer {
             }
             "turtle_status" => {
                 let t = turtle.borrow();
-                format!(r#"{{"status":"ok","x":{:.1},"y":{:.1},"angle":{:.1},"pen":{}}}"#, t.x, t.y, t.angle, t.pen_down)
+                serde_json::json!({
+                    "status": "ok",
+                    "x": t.x,
+                    "y": t.y,
+                    "angle": t.angle,
+                    "pen": t.pen_down
+                })
+                .to_string()
             }
 
             // Console interaction
             "set_console_input" | "console_set_input" => {
-                let text = extract_cmd_val(cmd, "text").unwrap_or_default();
+                let text = extract_cmd_val(parsed_json.as_ref(), "text").unwrap_or_default();
                 console.py_entry.set_text(&text);
                 console.switch_to_python();
-                format!("{{\"status\":\"ok\",\"input\":\"{}\"}}", text.replace('"', "\\\""))
+                serde_json::json!({"status": "ok", "input": text}).to_string()
             }
             "get_console_input" | "console_get_input" => {
                 let text = console.py_entry.text().to_string();
-                format!("{{\"status\":\"ok\",\"input\":\"{}\"}}", text.replace('"', "\\\""))
+                serde_json::json!({"status": "ok", "input": text}).to_string()
             }
             "exec_console" | "console_exec" | "run_console" => {
-                if let Some(text) = extract_cmd_val(cmd, "text") {
+                if let Some(text) = extract_cmd_val(parsed_json.as_ref(), "text") {
                     console.py_entry.set_text(&text);
                 }
                 console.switch_to_python();
                 console.py_entry.emit_activate();
-                "{\"status\":\"ok\"}".to_string()
+                r#"{"status":"ok"}"#.to_string()
             }
             "console_print" | "print" => {
-                let text = extract_cmd_val(cmd, "text").unwrap_or_default();
+                let text = extract_cmd_val(parsed_json.as_ref(), "text").unwrap_or_default();
                 console.print_output(&text);
-                "{\"status\":\"ok\"}".to_string()
+                r#"{"status":"ok"}"#.to_string()
             }
             "console_clear" | "clear_console" => {
                 console.clear();
-                "{\"status\":\"ok\"}".to_string()
+                r#"{"status":"ok"}"#.to_string()
             }
 
-            other => {
-                format!("{{\"status\":\"error\",\"message\":\"Неизвестная команда: {}\"}}", other)
+            other => serde_json::json!({
+                "status": "error",
+                "message": format!("Неизвестная команда: {}", other)
+            })
+            .to_string(),
+        }
+    }
+
+    /// Handles plugin keybinding management IPC commands (stateless w.r.t. GTK widgets).
+    pub fn handle_keybinding_command(
+        cmd_name: &str,
+        parsed_json: Option<&serde_json::Value>,
+    ) -> Option<String> {
+        match cmd_name {
+            "register_keybinding" | "create_keybinding" | "add_keybinding" => {
+                let plugin_id = extract_cmd_val(parsed_json, "plugin_id")
+                    .unwrap_or_else(|| "plugin".to_string());
+                let id = extract_cmd_val(parsed_json, "id")
+                    .or_else(|| extract_cmd_val(parsed_json, "action"))
+                    .or_else(|| extract_cmd_val(parsed_json, "title"))
+                    .unwrap_or_default();
+                let title = extract_cmd_val(parsed_json, "title").unwrap_or_else(|| id.clone());
+                let shortcut = extract_cmd_val(parsed_json, "shortcut").unwrap_or_default();
+                let snippet = extract_cmd_val(parsed_json, "snippet");
+                let python_snippet = extract_cmd_val(parsed_json, "python_snippet");
+                let console_exec = extract_cmd_val(parsed_json, "console_exec");
+                let ide_command = extract_cmd_val(parsed_json, "ide_command");
+                let emit_event = parsed_json
+                    .and_then(|v| v.get("emit_event"))
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true);
+
+                let spec = PluginKeybindingSpec {
+                    id: id.clone(),
+                    title,
+                    shortcut,
+                    snippet,
+                    python_snippet,
+                    console_exec,
+                    ide_command,
+                    emit_event,
+                };
+
+                match PluginKeybindingRegistry::register(&plugin_id, spec, true) {
+                    Ok(sc) => Some(
+                        serde_json::json!({
+                            "status": "ok",
+                            "plugin_id": plugin_id,
+                            "id": id,
+                            "shortcut": sc.to_display_string(),
+                        })
+                        .to_string(),
+                    ),
+                    Err(err) => Some(
+                        serde_json::json!({
+                            "status": "error",
+                            "message": err,
+                        })
+                        .to_string(),
+                    ),
+                }
             }
+            "unregister_keybinding" | "remove_keybinding" | "delete_keybinding" => {
+                let plugin_id = extract_cmd_val(parsed_json, "plugin_id")
+                    .unwrap_or_else(|| "plugin".to_string());
+                let id = extract_cmd_val(parsed_json, "id").unwrap_or_default();
+                let removed = PluginKeybindingRegistry::unregister(&plugin_id, &id);
+                Some(
+                    serde_json::json!({
+                        "status": "ok",
+                        "plugin_id": plugin_id,
+                        "id": id,
+                        "removed": removed,
+                    })
+                    .to_string(),
+                )
+            }
+            "clear_plugin_keybindings" | "clear_keybindings" => {
+                let plugin_id = extract_cmd_val(parsed_json, "plugin_id")
+                    .unwrap_or_else(|| "plugin".to_string());
+                let removed = PluginKeybindingRegistry::clear_plugin(&plugin_id, true);
+                Some(
+                    serde_json::json!({
+                        "status": "ok",
+                        "plugin_id": plugin_id,
+                        "removed_count": removed,
+                    })
+                    .to_string(),
+                )
+            }
+            "list_keybindings" => {
+                let list = match extract_cmd_val(parsed_json, "plugin_id") {
+                    Some(pid) => PluginKeybindingRegistry::list_for_plugin(&pid),
+                    None => PluginKeybindingRegistry::list_all(),
+                };
+                Some(
+                    serde_json::json!({
+                        "status": "ok",
+                        "keybindings": list,
+                    })
+                    .to_string(),
+                )
+            }
+            "poll_keybinding_events" | "get_keybinding_events" => {
+                let plugin_id = extract_cmd_val(parsed_json, "plugin_id")
+                    .unwrap_or_else(|| "plugin".to_string());
+                let events = PluginKeybindingRegistry::poll_events(&plugin_id);
+                Some(
+                    serde_json::json!({
+                        "status": "ok",
+                        "plugin_id": plugin_id,
+                        "events": events,
+                    })
+                    .to_string(),
+                )
+            }
+            _ => None,
         }
     }
 }
 
-fn extract_cmd_val(json: &str, field: &str) -> Option<String> {
-    let key = format!("\"{}\"", field);
-    let key_pos = json.find(&key)?;
-    let after_key = &json[key_pos + key.len()..];
-    let colon_pos = after_key.find(':')?;
-    let after_colon = after_key[colon_pos + 1..].trim_start();
-
-    if !after_colon.starts_with('"') {
-        return None;
-    }
-
-    let end_quote = after_colon[1..].find('"')?;
-    Some(after_colon[1..1 + end_quote].to_string())
+fn extract_cmd_val(json: Option<&serde_json::Value>, field: &str) -> Option<String> {
+    json?.get(field)?.as_str().map(|s| s.to_string())
 }
 
-fn extract_cmd_num(json: &str, field: &str) -> Option<f64> {
-    let key = format!("\"{}\"", field);
-    let key_pos = json.find(&key)?;
-    let after_key = &json[key_pos + key.len()..];
-    let colon_pos = after_key.find(':')?;
-    let after_colon = after_key[colon_pos + 1..].trim_start();
-    let num_str: String = after_colon
-        .chars()
-        .take_while(|c| c.is_ascii_digit() || *c == '.' || *c == '-')
-        .collect();
-    num_str.parse::<f64>().ok()
+fn extract_cmd_num(json: Option<&serde_json::Value>, field: &str) -> Option<f64> {
+    let val = json?.get(field)?;
+    val.as_f64()
+        .or_else(|| val.as_str().and_then(|s| s.trim().parse::<f64>().ok()))
 }
 
 fn format_state(f: &RobotField, status: &str, err_msg: Option<&str>) -> String {
-    let error_part = if let Some(m) = err_msg {
-        format!(",\"message\":\"{}\"", m.replace('"', "\\\""))
-    } else {
-        "".to_string()
-    };
-
-    format!(
-        "{{\"status\":\"{}\",\"x\":{},\"y\":{},\"is_painted\":{},\"crashed\":{},\"wall_up\":{},\"wall_down\":{},\"wall_left\":{},\"wall_right\":{}{}}}",
-        status,
-        f.robot_x + 1,
-        f.robot_y + 1,
-        f.is_painted(),
-        f.crashed,
-        f.has_wall(&Direction::Up),
-        f.has_wall(&Direction::Down),
-        f.has_wall(&Direction::Left),
-        f.has_wall(&Direction::Right),
-        error_part
-    )
+    let mut obj = serde_json::json!({
+        "status": status,
+        "x": f.robot_x + 1,
+        "y": f.robot_y + 1,
+        "is_painted": f.is_painted(),
+        "crashed": f.crashed,
+        "wall_up": f.has_wall(&Direction::Up),
+        "wall_down": f.has_wall(&Direction::Down),
+        "wall_left": f.has_wall(&Direction::Left),
+        "wall_right": f.has_wall(&Direction::Right),
+        "temperature": f.get_temperature(),
+        "radiation": f.get_radiation()
+    });
+    if let Some(m) = err_msg {
+        if let Some(map) = obj.as_object_mut() {
+            map.insert("message".to_string(), serde_json::Value::String(m.to_string()));
+        }
+    }
+    obj.to_string()
 }

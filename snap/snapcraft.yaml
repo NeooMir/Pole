@@ -1,0 +1,59 @@
+name: pole
+base: core24
+version: '1.4.0'
+summary: Educational programming environment for KuMir with Robot and Turtle performers
+description: |
+  Pole (NeoMir) is a modern, lightweight educational IDE compatible with the KuMir
+  algorithmic language and Python / Jupyter scripting, featuring Robot and Turtle
+  performers, Scratch-like visual blocks, customizable and plugin keybindings,
+  written in Rust with GTK4 and Libadwaita.
+
+grade: stable
+confinement: strict
+license: MIT
+
+platforms:
+  amd64:
+    build-on: [amd64]
+    build-for: [amd64]
+
+apps:
+  pole:
+    command: usr/bin/pole
+    extensions: [gnome]
+    desktop: usr/share/applications/io.github.NeooMir.Pole.desktop
+    plugs:
+      - home
+      - network
+      - desktop
+      - desktop-legacy
+      - wayland
+      - x11
+      - opengl
+
+parts:
+  pole:
+    plugin: meson
+    source: .
+    meson-parameters:
+      - --prefix=/usr
+      - --buildtype=release
+    build-snaps:
+      - rustup
+    build-packages:
+      - cargo
+      - rustc
+      - pkg-config
+      - libgtk-4-dev
+      - libadwaita-1-dev
+      - gettext
+      - desktop-file-utils
+      - python3
+    stage-packages:
+      - python3-minimal
+    override-build: |
+      craftctl default
+      mkdir -p $CRAFT_PART_INSTALL/usr/share/applications
+      mkdir -p $CRAFT_PART_INSTALL/usr/share/icons/hicolor/scalable/apps
+      sed -i 's|^Icon=.*|Icon=${SNAP}/usr/share/icons/hicolor/scalable/apps/io.github.NeooMir.Pole.svg|' \
+        $CRAFT_PART_INSTALL/usr/share/applications/io.github.NeooMir.Pole.desktop || true

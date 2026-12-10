@@ -1,0 +1,83 @@
+name: Release Packages
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-deb-snap-appimage:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: Checkout PyPole SDK
+        uses: actions/checkout@v4
+        with:
+          repository: NeooMir/PyPole
+          path: python
+
+      - name: Install GTK4 and Libadwaita dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y meson ninja-build pkg-config libgtk-4-dev libadwaita-1-dev desktop-file-utils appstream patchelf squashfs-tools
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Run tests
+        run: |
+          cargo test
+          PYTHONPATH=python python3 -m unittest discover -s python/tests
+
+      - name: Build DEB package
+        run: ./packaging/build-deb.sh
+
+      - name: Build AppImage package
+        run: ./packaging/build-appimage.sh
+
+      - name: Build Snap package
+        run: ./packaging/build-snap.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ubuntu-packages
+          path: |
+            dist/*.deb
+            dist/*.AppImage
+            dist/*.snap
+
+  build-rpm:
+    runs-on: ubuntu-24.04
+    container:
+      image: fedora:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Fedora build deps
+        run: |
+          dnf install -y cargo rust meson ninja-build gcc pkgconf-pkg-config gtk4-devel libadwaita-devel rpm-build git
+      - name: Build RPM package
+        run: ./packaging/build-rpm.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rpm-package
+          path: dist/*.rpm
+
+  publish-release:
+    needs: [build-deb-snap-appimage, build-rpm]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Upload release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/**/*

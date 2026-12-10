@@ -1,4 +1,4 @@
-use gtk::gdk::Key;
+use gtk::gdk::{Key, ModifierType};
 use gtk::prelude::*;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -60,6 +60,14 @@ impl VimController {
         *self.enabled.borrow()
     }
 
+    pub fn enter_insert_mode(&self) {
+        if *self.enabled.borrow() {
+            *self.mode.borrow_mut() = VimMode::Insert;
+            *self.pending_op.borrow_mut() = None;
+            self.update_ui();
+        }
+    }
+
     pub fn update_ui(&self) {
         let mode = *self.mode.borrow();
         match mode {
@@ -86,10 +94,16 @@ impl VimController {
     pub fn handle_key(
         &self,
         key: Key,
+        state: ModifierType,
         buffer: &gtk::TextBuffer,
         text_view: &gtk::TextView,
     ) -> glib::Propagation {
         if !*self.enabled.borrow() {
+            return glib::Propagation::Proceed;
+        }
+
+        // Let Ctrl / Alt / Super combinations propagate to editor & window shortcut handlers
+        if state.intersects(ModifierType::CONTROL_MASK | ModifierType::ALT_MASK | ModifierType::SUPER_MASK) {
             return glib::Propagation::Proceed;
         }
 
@@ -242,8 +256,12 @@ impl VimController {
             Key::j | Key::Down => {
                 let line_offset = iter.line_offset();
                 if iter.forward_line() {
-                    let chars_in_line = iter.chars_in_line().saturating_sub(1);
-                    iter.set_line_offset(line_offset.min(chars_in_line));
+                    let mut line_end = iter;
+                    if !line_end.ends_line() {
+                        line_end.forward_to_line_end();
+                    }
+                    let max_offset = line_end.line_offset();
+                    iter.set_line_offset(line_offset.min(max_offset));
                     buffer.place_cursor(&iter);
                     text_view.scroll_to_mark(&buffer.get_insert(), 0.0, false, 0.0, 0.0);
                 }
@@ -252,8 +270,12 @@ impl VimController {
             Key::k | Key::Up => {
                 let line_offset = iter.line_offset();
                 if iter.backward_line() {
-                    let chars_in_line = iter.chars_in_line().saturating_sub(1);
-                    iter.set_line_offset(line_offset.min(chars_in_line));
+                    let mut line_end = iter;
+                    if !line_end.ends_line() {
+                        line_end.forward_to_line_end();
+                    }
+                    let max_offset = line_end.line_offset();
+                    iter.set_line_offset(line_offset.min(max_offset));
                     buffer.place_cursor(&iter);
                     text_view.scroll_to_mark(&buffer.get_insert(), 0.0, false, 0.0, 0.0);
                 }

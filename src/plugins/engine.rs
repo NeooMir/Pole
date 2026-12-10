@@ -1,5 +1,5 @@
 use crate::plugins::ipc::IpcServer;
-use crate::plugins::PluginMetadata;
+use crate::plugins::{PluginKeybindingRegistry, PluginMetadata};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -132,6 +132,8 @@ impl PluginEngine {
         }
 
         self.plugins = new_map;
+        let metas: Vec<PluginMetadata> = self.plugins.values().map(|lp| lp.metadata.clone()).collect();
+        PluginKeybindingRegistry::sync_manifest_bindings(&metas);
     }
 
     pub fn list_plugins(&self) -> Vec<PluginMetadata> {
@@ -249,6 +251,7 @@ impl PluginEngine {
 
     pub fn delete_plugin(&mut self, id: &str) -> Result<(), String> {
         self.stop_plugin(id);
+        PluginKeybindingRegistry::clear_plugin(id, false);
         let dir = Self::plugins_dir().join(id);
         if dir.exists() {
             fs::remove_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -285,6 +288,7 @@ impl PluginEngine {
                 .arg(&script_path)
                 .current_dir(&dir)
                 .env("NEOMIR_SOCKET", sock_path.to_string_lossy().to_string())
+                .env("POLE_PLUGIN_ID", id)
                 .env("PYTHONPATH", &dir)
                 .spawn()
                 .map_err(|e| format!("Error launching plugin process (python3): {}", e))?
@@ -305,6 +309,7 @@ impl PluginEngine {
             Command::new(&script_path)
                 .current_dir(&dir)
                 .env("NEOMIR_SOCKET", sock_path.to_string_lossy().to_string())
+                .env("POLE_PLUGIN_ID", id)
                 .spawn()
                 .map_err(|e| format!("Error launching native plugin binary: {}", e))?
         };
@@ -314,6 +319,7 @@ impl PluginEngine {
     }
 
     pub fn stop_plugin(&mut self, id: &str) {
+        PluginKeybindingRegistry::clear_plugin(id, true);
         if let Some(plugin) = self.plugins.get_mut(id) {
             if let Some(mut child) = plugin.process.take() {
                 let _ = child.kill();
@@ -323,6 +329,10 @@ impl PluginEngine {
     }
 
     pub fn stop_all(&mut self) {
+        let ids: Vec<String> = self.plugins.keys().cloned().collect();
+        for id in ids {
+            PluginKeybindingRegistry::clear_plugin(&id, true);
+        }
         for plugin in self.plugins.values_mut() {
             if let Some(mut child) = plugin.process.take() {
                 let _ = child.kill();

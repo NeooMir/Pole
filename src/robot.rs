@@ -20,10 +20,12 @@ pub struct RobotField {
     pub v_walls: Vec<Vec<bool>>, // vertical walls between columns
     pub painted: Vec<Vec<bool>>, // painted cells
     pub initial_painted: Vec<Vec<bool>>, // snapshot for reset
+    pub temperature: Vec<Vec<f64>>, // cell temperatures
+    pub radiation: Vec<Vec<f64>>,   // cell radiation levels
     pub trace: Vec<(usize, usize)>, // robot path
     pub crashed: bool,
     pub crash_message: Option<String>,
-    // ---- new fields for loop‑protection ----
+    // ---- loop-protection ----
     pub max_steps: usize,      // maximum allowed steps in one execution
     pub steps_executed: usize, // counter of performed steps
 }
@@ -36,6 +38,8 @@ impl RobotField {
         let v_walls = vec![vec![false; width.saturating_sub(1)]; height];
         let painted = vec![vec![false; width]; height];
         let initial_painted = painted.clone();
+        let temperature = vec![vec![0.0; width]; height];
+        let radiation = vec![vec![0.0; width]; height];
         Self {
             width,
             height,
@@ -47,6 +51,8 @@ impl RobotField {
             v_walls,
             painted,
             initial_painted,
+            temperature,
+            radiation,
             trace: vec![(0, 0)],
             crashed: false,
             crash_message: None,
@@ -90,11 +96,13 @@ impl RobotField {
                 row.resize(target_width.saturating_sub(1), false);
             }
         }
-        // ---- expand painted cells ----
+        // ---- expand painted cells & cell sensors ----
         if target_height > self.height {
             for _ in self.height..target_height {
                 self.painted.push(vec![false; target_width]);
                 self.initial_painted.push(vec![false; target_width]);
+                self.temperature.push(vec![0.0; target_width]);
+                self.radiation.push(vec![0.0; target_width]);
             }
         }
         for row in &mut self.painted {
@@ -105,6 +113,16 @@ impl RobotField {
         for row in &mut self.initial_painted {
             if target_width > self.width {
                 row.resize(target_width, false);
+            }
+        }
+        for row in &mut self.temperature {
+            if target_width > self.width {
+                row.resize(target_width, 0.0);
+            }
+        }
+        for row in &mut self.radiation {
+            if target_width > self.width {
+                row.resize(target_width, 0.0);
             }
         }
         self.width = target_width;
@@ -201,7 +219,7 @@ impl RobotField {
         if self.crashed {
             return Err("Робот уже разбит!".to_string());
         }
-        // ---- loop‑protection ----
+        // ---- loop-protection ----
         if self.steps_executed >= self.max_steps {
             self.crashed = true;
             self.crash_message = Some("Превышено максимальное количество шагов".to_string());
@@ -254,6 +272,22 @@ impl RobotField {
         }
     }
 
+    pub fn get_temperature(&self) -> f64 {
+        if self.robot_y < self.temperature.len() && self.robot_x < self.temperature[self.robot_y].len() {
+            self.temperature[self.robot_y][self.robot_x]
+        } else {
+            0.0
+        }
+    }
+
+    pub fn get_radiation(&self) -> f64 {
+        if self.robot_y < self.radiation.len() && self.robot_x < self.radiation[self.robot_y].len() {
+            self.radiation[self.robot_y][self.robot_x]
+        } else {
+            0.0
+        }
+    }
+
     pub fn toggle_h_wall(&mut self, row: usize, col: usize) {
         if row < self.h_walls.len() && col < self.h_walls[row].len() {
             self.h_walls[row][col] = !self.h_walls[row][col];
@@ -295,7 +329,7 @@ impl RobotField {
         self.initial_painted = self.painted.clone();
     }
 
-    // ----- preset helpers (unchanged) -----
+    // ----- preset helpers -----
     pub fn preset_oge_corridor() -> Self {
         let mut f = Self::new(12, 8);
         f.robot_x = 1;

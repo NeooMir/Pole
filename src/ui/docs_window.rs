@@ -2,7 +2,6 @@ use crate::ui::i18n::Language;
 use adw::prelude::*;
 use gtk::gdk;
 use gtk::glib;
-use gtk::prelude::*;
 
 pub struct DocsWindow;
 
@@ -200,11 +199,11 @@ impl DocsWindow {
             ));
             grp_struct.add(&Self::create_cmd_row(
                 "<span foreground=\"#9141ac\" weight=\"bold\">вывод</span> &lt;выражения&gt;, <span foreground=\"#9141ac\" weight=\"bold\">нс</span>",
-                "Prints values or text to the output console; 'нс' prints a newline",
+                "Prints values or text (supports formatting x:w:p); 'нс' prints a newline",
             ));
             grp_struct.add(&Self::create_cmd_row(
                 "<span foreground=\"#9141ac\" weight=\"bold\">ввод</span> &lt;переменные&gt;",
-                "Reads values from the input console into specified variables",
+                "Reads values interactively into specified variables",
             ));
 
             grp_struct.add(&Self::create_code_card(
@@ -219,13 +218,14 @@ impl DocsWindow {
             // Group 2: Data Types
             let grp_types = adw::PreferencesGroup::new();
             grp_types.set_title("Data Types & Variables");
-            grp_types.set_description(Some("Primitive variable types and assignment syntax"));
+            grp_types.set_description(Some("Primitive types, 1D/2D arrays (таб), strings, and assignment"));
 
-            grp_types.add(&Self::create_cmd_row("<span foreground=\"#1c71d8\" weight=\"bold\">цел</span>", "Signed 32-bit integers (e.g. 10, -5, 0)"));
-            grp_types.add(&Self::create_cmd_row("<span foreground=\"#1c71d8\" weight=\"bold\">вещ</span>", "Floating-point numbers (e.g. 3.1415, -0.5)"));
+            grp_types.add(&Self::create_cmd_row("<span foreground=\"#1c71d8\" weight=\"bold\">цел</span>", "Signed 64-bit integers (e.g. 10, -5, 0)"));
+            grp_types.add(&Self::create_cmd_row("<span foreground=\"#1c71d8\" weight=\"bold\">вещ</span>", "Floating-point numbers (e.g. 3.1415, -0.5, 1e-3)"));
             grp_types.add(&Self::create_cmd_row("<span foreground=\"#1c71d8\" weight=\"bold\">лог</span>", "Boolean logical values: 'да' (true) or 'нет' (false)"));
-            grp_types.add(&Self::create_cmd_row("<span foreground=\"#1c71d8\" weight=\"bold\">сим</span> / <span foreground=\"#1c71d8\" weight=\"bold\">лит</span>", "Single character ('а') or string literal (\"Строка\")"));
-            grp_types.add(&Self::create_cmd_row("<span foreground=\"#e66100\" weight=\"bold\">:=</span>", "Assignment operator: variable := expression"));
+            grp_types.add(&Self::create_cmd_row("<span foreground=\"#1c71d8\" weight=\"bold\">сим</span> / <span foreground=\"#1c71d8\" weight=\"bold\">лит</span>", "Single character ('а') or string literal (\"Строка\") with s[i], s[a:b]"));
+            grp_types.add(&Self::create_cmd_row("<span foreground=\"#1c71d8\" weight=\"bold\">целтаб</span> / <span foreground=\"#1c71d8\" weight=\"bold\">таб</span>", "1D &amp; 2D arrays with arbitrary index bounds: целтаб A[1:10], M[1:3, 1:3]"));
+            grp_types.add(&Self::create_cmd_row("<span foreground=\"#e66100\" weight=\"bold\">:=</span> / <span foreground=\"#e66100\" weight=\"bold\">**</span>", "Assignment (:=) and exponentiation (**, right-associative)"));
 
             grp_types.add(&Self::create_code_card(
                 "Working with Variables",
@@ -239,23 +239,27 @@ impl DocsWindow {
             // Group 3: Control Structures
             let grp_ctrl = adw::PreferencesGroup::new();
             grp_ctrl.set_title("Control Structures: Conditions & Loops");
-            grp_ctrl.set_description(Some("Branching statements and loop constructs"));
+            grp_ctrl.set_description(Some("Branching statements, switch-case, and loop constructs"));
 
             grp_ctrl.add(&Self::create_cmd_row(
                 "<span foreground=\"#3584e4\" weight=\"bold\">если ... то ... иначе ... все</span>",
                 "Conditional branching; 'иначе' block is optional",
             ));
             grp_ctrl.add(&Self::create_cmd_row(
+                "<span foreground=\"#3584e4\" weight=\"bold\">выбор ... при ... иначе ... все</span>",
+                "Multi-way conditional dispatch (executes the first matching 'при' branch)",
+            ));
+            grp_ctrl.add(&Self::create_cmd_row(
                 "<span foreground=\"#3584e4\" weight=\"bold\">нц N раз ... кц</span>",
                 "Loop repeating body statements exactly N times",
             ));
             grp_ctrl.add(&Self::create_cmd_row(
-                "<span foreground=\"#3584e4\" weight=\"bold\">нц пока ... кц</span>",
-                "Precondition loop running while expression evaluates to true",
+                "<span foreground=\"#3584e4\" weight=\"bold\">нц пока ... кц</span> / <span foreground=\"#3584e4\" weight=\"bold\">нц ... кц при</span>",
+                "Precondition while-loop or postcondition repeat-until loop",
             ));
             grp_ctrl.add(&Self::create_cmd_row(
-                "<span foreground=\"#3584e4\" weight=\"bold\">нц для i от A до B ... кц</span>",
-                "Counter loop incrementing index variable from A to B",
+                "<span foreground=\"#3584e4\" weight=\"bold\">нц для i от A до B шаг S ... кц</span> / <span foreground=\"#3584e4\" weight=\"bold\">выход</span>",
+                "Counter loop with optional step S; 'выход' exits the innermost loop or algorithm",
             ));
 
             grp_ctrl.add(&Self::create_code_card(
@@ -266,6 +270,36 @@ impl DocsWindow {
                 "Copy code example",
             ));
             page.add(&grp_ctrl);
+
+            // Group 4: Subroutines, Contracts & Built-ins
+            let grp_ext = adw::PreferencesGroup::new();
+            grp_ext.set_title("Functions, Contracts & Standard Library");
+            grp_ext.set_description(Some("Typed functions, арг/рез/аргрез parameters, дано/надо/утв checks, and built-ins"));
+
+            grp_ext.add(&Self::create_cmd_row(
+                "<span foreground=\"#3584e4\" weight=\"bold\">арг</span> / <span foreground=\"#3584e4\" weight=\"bold\">рез</span> / <span foreground=\"#3584e4\" weight=\"bold\">аргрез</span> / <span foreground=\"#3584e4\" weight=\"bold\">знач</span>",
+                "Subroutine parameters (input, output, in-out) and function return value ('знач := ...')",
+            ));
+            grp_ext.add(&Self::create_cmd_row(
+                "<span foreground=\"#3584e4\" weight=\"bold\">дано</span> / <span foreground=\"#3584e4\" weight=\"bold\">надо</span> / <span foreground=\"#3584e4\" weight=\"bold\">утв</span>",
+                "Algorithm pre/post-conditions and inline runtime assertions",
+            ));
+            grp_ext.add(&Self::create_cmd_row(
+                "<span foreground=\"#26a269\" weight=\"bold\">Math</span>: abs, sqrt, sin, cos, tg, ln, lg, exp, min, max, div, mod, int, rnd",
+                "Standard KuMir mathematical functions and type conversions (цел_в_лит, лит_в_цел)",
+            ));
+            grp_ext.add(&Self::create_cmd_row(
+                "<span foreground=\"#26a269\" weight=\"bold\">Strings</span>: длин, поз, код, символ, вставить, удалить, заменить",
+                "1-based string inspection, Unicode conversion, and substring helpers",
+            ));
+            grp_ext.add(&Self::create_code_card(
+                "Recursive Function with Assertions",
+                "KuMir",
+                "алг Главная\nнач\n  вывод \"5! = \", Факт(5), нс\nкон\n\nалг цел Факт(арг цел n)\nдано n >= 0\nнач\n  если n <= 1 то знач := 1\n  иначе знач := n * Факт(n - 1)\n  все\nкон",
+                "<span foreground=\"#3584e4\" weight=\"bold\">алг</span> Главная\n<span foreground=\"#3584e4\" weight=\"bold\">нач</span>\n  <span foreground=\"#9141ac\" weight=\"bold\">вывод</span> <span foreground=\"#26a269\">\"5! = \"</span>, Факт(<span foreground=\"#c061cb\">5</span>), <span foreground=\"#9141ac\" weight=\"bold\">нс</span>\n<span foreground=\"#3584e4\" weight=\"bold\">кон</span>\n\n<span foreground=\"#3584e4\" weight=\"bold\">алг</span> <span foreground=\"#1c71d8\" weight=\"bold\">цел</span> Факт(<span foreground=\"#3584e4\" weight=\"bold\">арг</span> <span foreground=\"#1c71d8\" weight=\"bold\">цел</span> n)\n<span foreground=\"#3584e4\" weight=\"bold\">дано</span> n &gt;= <span foreground=\"#c061cb\">0</span>\n<span foreground=\"#3584e4\" weight=\"bold\">нач</span>\n  <span foreground=\"#3584e4\" weight=\"bold\">если</span> n &lt;= <span foreground=\"#c061cb\">1</span> <span foreground=\"#3584e4\" weight=\"bold\">то</span> <span foreground=\"#3584e4\" weight=\"bold\">знач</span> := <span foreground=\"#c061cb\">1</span>\n  <span foreground=\"#3584e4\" weight=\"bold\">иначе</span> <span foreground=\"#3584e4\" weight=\"bold\">знач</span> := n * Факт(n - <span foreground=\"#c061cb\">1</span>)\n  <span foreground=\"#3584e4\" weight=\"bold\">все</span>\n<span foreground=\"#3584e4\" weight=\"bold\">кон</span>",
+                "Copy code example",
+            ));
+            page.add(&grp_ext);
         } else {
             // Group 1: Program Structure
             let grp_struct = adw::PreferencesGroup::new();
@@ -286,11 +320,11 @@ impl DocsWindow {
             ));
             grp_struct.add(&Self::create_cmd_row(
                 "<span foreground=\"#9141ac\" weight=\"bold\">вывод</span> &lt;значения&gt;, <span foreground=\"#9141ac\" weight=\"bold\">нс</span>",
-                "Вывод данных в консоль; 'нс' осуществляет перевод на новую строку",
+                "Вывод данных (поддерживается формат x:ширина:точность); 'нс' — перенос строки",
             ));
             grp_struct.add(&Self::create_cmd_row(
                 "<span foreground=\"#9141ac\" weight=\"bold\">ввод</span> &lt;переменные&gt;",
-                "Считывание данных из консоли ввода в указанные переменные",
+                "Интерактивный ввод значений с клавиатуры в указанные переменные",
             ));
 
             grp_struct.add(&Self::create_code_card(
@@ -305,13 +339,14 @@ impl DocsWindow {
             // Group 2: Data Types
             let grp_types = adw::PreferencesGroup::new();
             grp_types.set_title("Типы данных и переменные");
-            grp_types.set_description(Some("Базовые типы данных и оператор присваивания"));
+            grp_types.set_description(Some("Базовые типы данных, массивы (таб), строки и операции"));
 
-            grp_types.add(&Self::create_cmd_row("<span foreground=\"#1c71d8\" weight=\"bold\">цел</span>", "Целочисленный тип: положительные и отрицательные целые числа (10, -5, 0)"));
-            grp_types.add(&Self::create_cmd_row("<span foreground=\"#1c71d8\" weight=\"bold\">вещ</span>", "Вещественные числа с плавающей точкой (3.1415, -0.5)"));
+            grp_types.add(&Self::create_cmd_row("<span foreground=\"#1c71d8\" weight=\"bold\">цел</span>", "Целочисленный тип (64-битные целые числа: 10, -5, 0)"));
+            grp_types.add(&Self::create_cmd_row("<span foreground=\"#1c71d8\" weight=\"bold\">вещ</span>", "Вещественные числа с плавающей точкой (3.1415, -0.5, 1e-3)"));
             grp_types.add(&Self::create_cmd_row("<span foreground=\"#1c71d8\" weight=\"bold\">лог</span>", "Логический тип: принимает значения 'да' (истина) или 'нет' (ложь)"));
-            grp_types.add(&Self::create_cmd_row("<span foreground=\"#1c71d8\" weight=\"bold\">сим</span> / <span foreground=\"#1c71d8\" weight=\"bold\">лит</span>", "Одиночный символ ('а') или текстовая строка (\"Привет\")"));
-            grp_types.add(&Self::create_cmd_row("<span foreground=\"#e66100\" weight=\"bold\">:=</span>", "Оператор присваивания: переменная := выражение"));
+            grp_types.add(&Self::create_cmd_row("<span foreground=\"#1c71d8\" weight=\"bold\">сим</span> / <span foreground=\"#1c71d8\" weight=\"bold\">лит</span>", "Символ ('а') или строка (\"Привет\"); индексация s[i] и срезы s[a:b]"));
+            grp_types.add(&Self::create_cmd_row("<span foreground=\"#1c71d8\" weight=\"bold\">целтаб</span> / <span foreground=\"#1c71d8\" weight=\"bold\">таб</span>", "Одномерные и двумерные массивы: целтаб A[1:10], M[1:3, 1:3]"));
+            grp_types.add(&Self::create_cmd_row("<span foreground=\"#e66100\" weight=\"bold\">:=</span> / <span foreground=\"#e66100\" weight=\"bold\">**</span>", "Оператор присваивания (:=) и возведение в степень (**)"));
 
             grp_types.add(&Self::create_code_card(
                 "Работа с переменными",
@@ -325,23 +360,27 @@ impl DocsWindow {
             // Group 3: Control Structures
             let grp_ctrl = adw::PreferencesGroup::new();
             grp_ctrl.set_title("Управляющие конструкции");
-            grp_ctrl.set_description(Some("Ветвления и циклические конструкции"));
+            grp_ctrl.set_description(Some("Ветвления, выбор и циклические конструкции"));
 
             grp_ctrl.add(&Self::create_cmd_row(
                 "<span foreground=\"#3584e4\" weight=\"bold\">если ... то ... иначе ... все</span>",
                 "Ветвление в зависимости от условия; блок 'иначе' может отсутствовать",
             ));
             grp_ctrl.add(&Self::create_cmd_row(
+                "<span foreground=\"#3584e4\" weight=\"bold\">выбор ... при ... иначе ... все</span>",
+                "Множественный выбор: выполняется первая ветка 'при' с истинным условием",
+            ));
+            grp_ctrl.add(&Self::create_cmd_row(
                 "<span foreground=\"#3584e4\" weight=\"bold\">нц N раз ... кц</span>",
                 "Цикл с фиксированным числом повторений N раз",
             ));
             grp_ctrl.add(&Self::create_cmd_row(
-                "<span foreground=\"#3584e4\" weight=\"bold\">нц пока ... кц</span>",
-                "Цикл с предусловием (выполняется, пока условие истинно)",
+                "<span foreground=\"#3584e4\" weight=\"bold\">нц пока ... кц</span> / <span foreground=\"#3584e4\" weight=\"bold\">нц ... кц при</span>",
+                "Цикл с предусловием ('нц пока') или с постусловием ('кц при')",
             ));
             grp_ctrl.add(&Self::create_cmd_row(
-                "<span foreground=\"#3584e4\" weight=\"bold\">нц для i от A до B ... кц</span>",
-                "Цикл со счётчиком i от начального значения A до конечного значения B",
+                "<span foreground=\"#3584e4\" weight=\"bold\">нц для i от A до B шаг S ... кц</span> / <span foreground=\"#3584e4\" weight=\"bold\">выход</span>",
+                "Цикл со счётчиком i (с шагом S); 'выход' досрочно прерывает цикл или алгоритм",
             ));
 
             grp_ctrl.add(&Self::create_code_card(
@@ -352,6 +391,36 @@ impl DocsWindow {
                 "Копировать пример в буфер",
             ));
             page.add(&grp_ctrl);
+
+            // Group 4: Subroutines, Contracts & Built-ins
+            let grp_ext = adw::PreferencesGroup::new();
+            grp_ext.set_title("Функции, параметры и стандартная библиотека");
+            grp_ext.set_description(Some("Вспомогательные алгоритмы, дано/надо/утв и встроенные функции КуМир"));
+
+            grp_ext.add(&Self::create_cmd_row(
+                "<span foreground=\"#3584e4\" weight=\"bold\">арг</span> / <span foreground=\"#3584e4\" weight=\"bold\">рез</span> / <span foreground=\"#3584e4\" weight=\"bold\">аргрез</span> / <span foreground=\"#3584e4\" weight=\"bold\">знач</span>",
+                "Параметры алгоритмов и возвращаемое значение функции ('знач := ...')",
+            ));
+            grp_ext.add(&Self::create_cmd_row(
+                "<span foreground=\"#3584e4\" weight=\"bold\">дано</span> / <span foreground=\"#3584e4\" weight=\"bold\">надо</span> / <span foreground=\"#3584e4\" weight=\"bold\">утв</span>",
+                "Предусловия ('дано'), постусловия ('надо') и проверки утверждений ('утв')",
+            ));
+            grp_ext.add(&Self::create_cmd_row(
+                "<span foreground=\"#26a269\" weight=\"bold\">Математика</span>: abs, sqrt, sin, cos, tg, ln, lg, exp, min, max, div, mod, int, rnd",
+                "Встроенные математические функции и преобразования типов (цел_в_лит, лит_в_цел)",
+            ));
+            grp_ext.add(&Self::create_cmd_row(
+                "<span foreground=\"#26a269\" weight=\"bold\">Строки</span>: длин, поз, код, символ, вставить, удалить, заменить",
+                "Операции со строками, символами и Юникодом (нумерация символов с 1)",
+            ));
+            grp_ext.add(&Self::create_code_card(
+                "Рекурсивная функция с проверкой дано",
+                "КуМир",
+                "алг Главная\nнач\n  вывод \"5! = \", Факт(5), нс\nкон\n\nалг цел Факт(арг цел n)\nдано n >= 0\nнач\n  если n <= 1 то знач := 1\n  иначе знач := n * Факт(n - 1)\n  все\nкон",
+                "<span foreground=\"#3584e4\" weight=\"bold\">алг</span> Главная\n<span foreground=\"#3584e4\" weight=\"bold\">нач</span>\n  <span foreground=\"#9141ac\" weight=\"bold\">вывод</span> <span foreground=\"#26a269\">\"5! = \"</span>, Факт(<span foreground=\"#c061cb\">5</span>), <span foreground=\"#9141ac\" weight=\"bold\">нс</span>\n<span foreground=\"#3584e4\" weight=\"bold\">кон</span>\n\n<span foreground=\"#3584e4\" weight=\"bold\">алг</span> <span foreground=\"#1c71d8\" weight=\"bold\">цел</span> Факт(<span foreground=\"#3584e4\" weight=\"bold\">арг</span> <span foreground=\"#1c71d8\" weight=\"bold\">цел</span> n)\n<span foreground=\"#3584e4\" weight=\"bold\">дано</span> n &gt;= <span foreground=\"#c061cb\">0</span>\n<span foreground=\"#3584e4\" weight=\"bold\">нач</span>\n  <span foreground=\"#3584e4\" weight=\"bold\">если</span> n &lt;= <span foreground=\"#c061cb\">1</span> <span foreground=\"#3584e4\" weight=\"bold\">то</span> <span foreground=\"#3584e4\" weight=\"bold\">знач</span> := <span foreground=\"#c061cb\">1</span>\n  <span foreground=\"#3584e4\" weight=\"bold\">иначе</span> <span foreground=\"#3584e4\" weight=\"bold\">знач</span> := n * Факт(n - <span foreground=\"#c061cb\">1</span>)\n  <span foreground=\"#3584e4\" weight=\"bold\">все</span>\n<span foreground=\"#3584e4\" weight=\"bold\">кон</span>",
+                "Копировать пример в буфер",
+            ));
+            page.add(&grp_ext);
         }
 
         page
@@ -398,6 +467,10 @@ impl DocsWindow {
             grp_sensors.add(&Self::create_cmd_row(
                 "<span foreground=\"#1c71d8\" weight=\"bold\">клетка закрашена</span> / <span foreground=\"#1c71d8\" weight=\"bold\">клетка чистая</span>",
                 "True if current cell is already painted (or not painted)",
+            ));
+            grp_sensors.add(&Self::create_cmd_row(
+                "<span foreground=\"#1c71d8\" weight=\"bold\">температура</span> / <span foreground=\"#1c71d8\" weight=\"bold\">радиация</span>",
+                "Returns temperature or radiation value in the current cell (real number)",
             ));
             page.add(&grp_sensors);
 
@@ -448,6 +521,10 @@ impl DocsWindow {
             grp_sensors.add(&Self::create_cmd_row(
                 "<span foreground=\"#1c71d8\" weight=\"bold\">клетка закрашена</span> / <span foreground=\"#1c71d8\" weight=\"bold\">клетка чистая</span>",
                 "Проверка: закрашена ли текущая клетка поля",
+            ));
+            grp_sensors.add(&Self::create_cmd_row(
+                "<span foreground=\"#1c71d8\" weight=\"bold\">температура</span> / <span foreground=\"#1c71d8\" weight=\"bold\">радиация</span>",
+                "Вещественное значение температуры или радиации в текущей клетке",
             ));
             page.add(&grp_sensors);
 
@@ -832,7 +909,7 @@ impl DocsWindow {
                 "Motion and painting commands: Right, Left, Up, Down, Paint",
             ));
             grp_palette.add(&Self::create_cmd_row(
-                "<span foreground=\"#e66100\" weight=\"bold\">Control & Loops</span>",
+                "<span foreground=\"#e66100\" weight=\"bold\">Control &amp; Loops</span>",
                 "Loop containers: Repeat N times, While free",
             ));
             grp_palette.add(&Self::create_cmd_row(
@@ -846,7 +923,7 @@ impl DocsWindow {
             page.add(&grp_palette);
 
             let grp_ops = adw::PreferencesGroup::new();
-            grp_ops.set_title("Editing & Reordering");
+            grp_ops.set_title("Editing &amp; Reordering");
             grp_ops.set_description(Some("Managing block order and nested statements"));
 
             grp_ops.add(&Self::create_cmd_row(
@@ -940,6 +1017,35 @@ impl DocsWindow {
             grp_file.add(&Self::create_shortcut_row("Ctrl+S", "Save current algorithm to disk"));
             page.add(&grp_file);
 
+            let grp_snippets = adw::PreferencesGroup::new();
+            grp_snippets.set_title("Quick Command Snippets (No Alt)");
+            grp_snippets.set_description(Some("Insert KuMir / Python constructs at cursor (customizable in Settings)"));
+
+            grp_snippets.add(&Self::create_shortcut_row("Ctrl+1", "использовать Робот (Use Robot)"));
+            grp_snippets.add(&Self::create_shortcut_row("Ctrl+2", "использовать Черепаха (Use Turtle)"));
+            grp_snippets.add(&Self::create_shortcut_row("Ctrl+3", "алг ... нач ... кон (Algorithm block)"));
+            grp_snippets.add(&Self::create_shortcut_row("Ctrl+4", "нц пока ... кц (While loop)"));
+            grp_snippets.add(&Self::create_shortcut_row("Ctrl+5", "нц ... раз ... кц (Repeat N times)"));
+            grp_snippets.add(&Self::create_shortcut_row("Ctrl+6", "нц для ... от ... до ... кц (For loop)"));
+            grp_snippets.add(&Self::create_shortcut_row("Ctrl+7", "если ... то ... все (If condition)"));
+            grp_snippets.add(&Self::create_shortcut_row("Ctrl+8", "выбор ... при ... все (Choose branch)"));
+            grp_snippets.add(&Self::create_shortcut_row("Ctrl+9", "ввод ... (Keyboard input)"));
+            grp_snippets.add(&Self::create_shortcut_row("Ctrl+0", "вывод ... (Print output)"));
+            page.add(&grp_snippets);
+
+            let grp_plugin_kb = adw::PreferencesGroup::new();
+            grp_plugin_kb.set_title("Plugin Keybindings API");
+            grp_plugin_kb.set_description(Some("Plugins can define shortcuts in plugin.json or dynamically via IPC"));
+            grp_plugin_kb.add(&Self::create_cmd_row(
+                "plugin.json → \"keybindings\": [...]",
+                "Declarative bindings with id, title, shortcut, snippet / python_snippet / console_exec / ide_command",
+            ));
+            grp_plugin_kb.add(&Self::create_cmd_row(
+                "IPC → register_keybinding / poll_keybinding_events",
+                "Dynamic shortcut creation and event polling via PoleClient (Rust &amp; Python SDK)",
+            ));
+            page.add(&grp_plugin_kb);
+
             let grp_vim = adw::PreferencesGroup::new();
             grp_vim.set_title("Vim Modal Editing");
             grp_vim.set_description(Some("Keybindings available when Vim mode is enabled in Settings"));
@@ -971,6 +1077,35 @@ impl DocsWindow {
             grp_file.add(&Self::create_shortcut_row("Ctrl+O", "Открыть файл алгоритма (*.kum, *.py)"));
             grp_file.add(&Self::create_shortcut_row("Ctrl+S", "Сохранить текущий алгоритм в файл"));
             page.add(&grp_file);
+
+            let grp_snippets = adw::PreferencesGroup::new();
+            grp_snippets.set_title("Быстрая вставка команд (без Alt)");
+            grp_snippets.set_description(Some("Вставка шаблонов КуМира и исполнителей по курсору (настраивается в Настройках)"));
+
+            grp_snippets.add(&Self::create_shortcut_row("Ctrl+1", "использовать Робот"));
+            grp_snippets.add(&Self::create_shortcut_row("Ctrl+2", "использовать Черепаха"));
+            grp_snippets.add(&Self::create_shortcut_row("Ctrl+3", "алг ... нач ... кон"));
+            grp_snippets.add(&Self::create_shortcut_row("Ctrl+4", "нц пока ... кц"));
+            grp_snippets.add(&Self::create_shortcut_row("Ctrl+5", "нц ... раз ... кц"));
+            grp_snippets.add(&Self::create_shortcut_row("Ctrl+6", "нц для ... от ... до ... кц"));
+            grp_snippets.add(&Self::create_shortcut_row("Ctrl+7", "если ... то ... все"));
+            grp_snippets.add(&Self::create_shortcut_row("Ctrl+8", "выбор ... при ... все"));
+            grp_snippets.add(&Self::create_shortcut_row("Ctrl+9", "ввод ... (ввод с клавиатуры)"));
+            grp_snippets.add(&Self::create_shortcut_row("Ctrl+0", "вывод ..."));
+            page.add(&grp_snippets);
+
+            let grp_plugin_kb = adw::PreferencesGroup::new();
+            grp_plugin_kb.set_title("Кейбиндинги плагинов (API)");
+            grp_plugin_kb.set_description(Some("Плагины могут создавать горячие клавиши через plugin.json или динамически по IPC"));
+            grp_plugin_kb.add(&Self::create_cmd_row(
+                "plugin.json → \"keybindings\": [...]",
+                "Декларативные бинды с полями id, title, shortcut, snippet / python_snippet / console_exec / ide_command",
+            ));
+            grp_plugin_kb.add(&Self::create_cmd_row(
+                "IPC → register_keybinding / poll_keybinding_events",
+                "Динамическая регистрация клавиш и чтение событий нажатия через PoleClient (Rust и Python SDK)",
+            ));
+            page.add(&grp_plugin_kb);
 
             let grp_vim = adw::PreferencesGroup::new();
             grp_vim.set_title("Модальный режим Vim");

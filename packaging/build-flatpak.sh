@@ -35,9 +35,9 @@ if ! flatpak remotes | grep -q "flathub"; then
     flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 fi
 
-echo "==> Checking for GNOME 50 Sdk / Platform..."
+echo "==> Checking for GNOME 51 Sdk / Platform..."
 echo "If components are not installed, run:"
-echo "  flatpak install --user -y flathub org.gnome.Platform//50 org.gnome.Sdk//50 org.freedesktop.Sdk.Extension.rust-stable//26.08"
+echo "  flatpak install --user -y flathub org.gnome.Platform//51 org.gnome.Sdk//51 org.freedesktop.Sdk.Extension.rust-stable//26.08"
 echo ""
 
 # 4. Build with flatpak-builder
@@ -51,7 +51,7 @@ flatpak-builder \
     "$MANIFEST"
 
 # 5. Create single-file bundle (.flatpak) in dist/
-BUNDLE_FILE="$DIST_DIR/pole-1.3.0.flatpak"
+BUNDLE_FILE="$DIST_DIR/pole-1.4.0.flatpak"
 echo "==> Creating standalone Flatpak bundle: $BUNDLE_FILE..."
 flatpak build-bundle "$FLATPAK_REPO_DIR" "$BUNDLE_FILE" "$APP_ID"
 

@@ -1,12 +1,12 @@
 use crate::lang::{compile_source, vm::StepResult, vm::VirtualMachine};
 use crate::plugins::ipc::IpcServer;
-use crate::plugins::PluginEngine;
+use crate::plugins::{PluginEngine, PluginKeybindingRegistry, RegisteredPluginKeybinding};
 use crate::robot::RobotField;
 use crate::ui::console_view::ConsoleView;
 use crate::ui::editor_view::{EditorView, SyntaxMode};
 use crate::ui::field_view::RobotFieldView;
 use crate::ui::i18n::Language;
-use crate::ui::keybindings::KeybindingsConfig;
+use crate::ui::keybindings::{InsertCommand, KeybindingsConfig};
 use crate::ui::settings_dialog::{AppSettings, SettingsDialog};
 use crate::ui::theme::ThemeId;
 use crate::ui::blocks_view::BlocksView;
@@ -72,7 +72,16 @@ impl AppWindow {
         let is_running = Rc::new(RefCell::new(false));
         let keybindings = Rc::new(RefCell::new(KeybindingsConfig::load()));
 
-
+        // Invalidate compiled VM whenever source code changes while not running
+        {
+            let vm_clear = vm.clone();
+            let is_r_clear = is_running.clone();
+            editor_view.buffer.connect_changed(move |_| {
+                if !*is_r_clear.borrow() {
+                    *vm_clear.borrow_mut() = None;
+                }
+            });
+        }
 
         // Apply saved theme
         let saved_theme = app_settings.borrow().theme.clone();
@@ -134,6 +143,188 @@ impl AppWindow {
         btn_mode_blocks.add_css_class("flat");
         btn_mode_blocks.set_group(Some(&btn_mode_text));
 
+        // Quick-Insert Commands Popover Menu (with customizable shortcuts, no Alt by default)
+        let insert_popover = gtk::Popover::new();
+        let insert_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        insert_box.set_margin_top(6);
+        insert_box.set_margin_bottom(6);
+        insert_box.set_margin_start(6);
+        insert_box.set_margin_end(6);
+
+        let lbl_ins_grp_perf = gtk::Label::new(Some(current_lang.tr("insert_grp_performers")));
+        lbl_ins_grp_perf.add_css_class("caption");
+        lbl_ins_grp_perf.add_css_class("dim-label");
+        lbl_ins_grp_perf.set_halign(gtk::Align::Start);
+        lbl_ins_grp_perf.set_margin_start(6);
+        lbl_ins_grp_perf.set_margin_top(2);
+        lbl_ins_grp_perf.set_margin_bottom(2);
+        insert_box.append(&lbl_ins_grp_perf);
+
+        let lbl_ins_grp_ctrl = gtk::Label::new(Some(current_lang.tr("insert_grp_constructs")));
+        lbl_ins_grp_ctrl.add_css_class("caption");
+        lbl_ins_grp_ctrl.add_css_class("dim-label");
+        lbl_ins_grp_ctrl.set_halign(gtk::Align::Start);
+        lbl_ins_grp_ctrl.set_margin_start(6);
+        lbl_ins_grp_ctrl.set_margin_top(4);
+        lbl_ins_grp_ctrl.set_margin_bottom(2);
+
+        let mut insert_title_labels: Vec<(InsertCommand, gtk::Label)> = Vec::new();
+        let mut insert_shortcut_labels: Vec<(InsertCommand, gtk::Label)> = Vec::new();
+
+        let perf_cmds = [
+            InsertCommand::UseRobot,
+            InsertCommand::UseTurtle,
+            InsertCommand::InputStmt,
+            InsertCommand::OutputStmt,
+        ];
+        let ctrl_cmds = [
+            InsertCommand::AlgBlock,
+            InsertCommand::WhileLoop,
+            InsertCommand::RepeatLoop,
+            InsertCommand::ForLoop,
+            InsertCommand::IfBlock,
+            InsertCommand::ChooseBlock,
+        ];
+
+        let mut add_insert_row = |cmd: InsertCommand, target_box: &gtk::Box| {
+            let btn = gtk::Button::new();
+            btn.add_css_class("flat");
+            let row_box = gtk::Box::new(gtk::Orientation::Horizontal, 14);
+            let lbl_title = gtk::Label::new(Some(current_lang.tr(cmd.i18n_key())));
+            lbl_title.set_halign(gtk::Align::Start);
+            lbl_title.set_hexpand(true);
+            let lbl_sc = gtk::Label::new(Some(&keybindings.borrow().get_insert(cmd).to_display_string()));
+            lbl_sc.add_css_class("dim-label");
+            lbl_sc.add_css_class("caption");
+            row_box.append(&lbl_title);
+            row_box.append(&lbl_sc);
+            btn.set_child(Some(&row_box));
+            target_box.append(&btn);
+
+            let pop = insert_popover.clone();
+            let ev = editor_view.clone();
+            let b_text = btn_mode_text.clone();
+            btn.connect_clicked(move |_| {
+                pop.popdown();
+                if !b_text.is_active() {
+                    b_text.set_active(true);
+                }
+                let is_py = matches!(ev.syntax_mode(), SyntaxMode::Python | SyntaxMode::Jupyter);
+                ev.insert_snippet(cmd.snippet(is_py));
+            });
+
+            insert_title_labels.push((cmd, lbl_title));
+            insert_shortcut_labels.push((cmd, lbl_sc));
+        };
+
+        for &cmd in &perf_cmds {
+            add_insert_row(cmd, &insert_box);
+        }
+        insert_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        insert_box.append(&lbl_ins_grp_ctrl);
+        for &cmd in &ctrl_cmds {
+            add_insert_row(cmd, &insert_box);
+        }
+
+        let plugin_insert_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        plugin_insert_box.set_visible(false);
+        insert_box.append(&plugin_insert_box);
+
+        insert_popover.set_child(Some(&insert_box));
+        {
+            let p_box = plugin_insert_box.clone();
+            let kb_pop = keybindings.clone();
+            let lr_pop = lang_ref.clone();
+            let pop_ref = insert_popover.clone();
+            let ev_pop = editor_view.clone();
+            let b_text_pop = btn_mode_text.clone();
+            let f_pop = field.clone();
+            let fv_pop = field_view.clone();
+            let ts_pop = turtle_state.clone();
+            let tv_pop = turtle_view.clone();
+            let con_pop = console_view.clone();
+            let stat_pop = status_label.clone();
+            insert_popover.connect_show(move |_| {
+                while let Some(child) = p_box.first_child() {
+                    p_box.remove(&child);
+                }
+                let bindings = PluginKeybindingRegistry::list_all();
+                if bindings.is_empty() {
+                    p_box.set_visible(false);
+                    return;
+                }
+                p_box.set_visible(true);
+                p_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+                let lang = *lr_pop.borrow();
+                let lbl_plugins = gtk::Label::new(Some(lang.tr("insert_grp_plugins")));
+                lbl_plugins.add_css_class("caption");
+                lbl_plugins.add_css_class("dim-label");
+                lbl_plugins.set_halign(gtk::Align::Start);
+                lbl_plugins.set_margin_start(6);
+                lbl_plugins.set_margin_top(4);
+                lbl_plugins.set_margin_bottom(2);
+                p_box.append(&lbl_plugins);
+
+                let cfg = kb_pop.borrow();
+                for pb in bindings {
+                    let sc_display = cfg
+                        .effective_plugin_shortcut(&pb.plugin_id, &pb.spec.id, &pb.spec.shortcut)
+                        .map(|s| s.to_display_string())
+                        .unwrap_or_else(|| pb.spec.shortcut.clone());
+                    let btn = gtk::Button::new();
+                    btn.add_css_class("flat");
+                    btn.set_tooltip_text(Some(&pb.plugin_id));
+                    let row_box = gtk::Box::new(gtk::Orientation::Horizontal, 14);
+                    let lbl_title = gtk::Label::new(Some(&pb.spec.title));
+                    lbl_title.set_halign(gtk::Align::Start);
+                    lbl_title.set_hexpand(true);
+                    let lbl_sc = gtk::Label::new(Some(&sc_display));
+                    lbl_sc.add_css_class("dim-label");
+                    lbl_sc.add_css_class("caption");
+                    row_box.append(&lbl_title);
+                    row_box.append(&lbl_sc);
+                    btn.set_child(Some(&row_box));
+                    p_box.append(&btn);
+
+                    let pop = pop_ref.clone();
+                    let ev = ev_pop.clone();
+                    let b_text = b_text_pop.clone();
+                    let f = f_pop.clone();
+                    let fv = fv_pop.clone();
+                    let ts = ts_pop.clone();
+                    let tv = tv_pop.clone();
+                    let con = con_pop.clone();
+                    let stat = stat_pop.clone();
+                    let pb_clone = pb.clone();
+                    let sc_disp_clone = sc_display.clone();
+                    btn.connect_clicked(move |_| {
+                        pop.popdown();
+                        Self::trigger_plugin_binding(
+                            &pb_clone,
+                            &sc_disp_clone,
+                            &ev,
+                            &f,
+                            &fv,
+                            &ts,
+                            &tv,
+                            &con,
+                            &stat,
+                            Some(&b_text),
+                        );
+                    });
+                }
+            });
+        }
+
+        let btn_insert_menu = gtk::MenuButton::new();
+        let insert_btn_content = adw::ButtonContent::new();
+        insert_btn_content.set_icon_name("list-add-symbolic");
+        insert_btn_content.set_label(current_lang.tr("insert_menu"));
+        btn_insert_menu.set_child(Some(&insert_btn_content));
+        btn_insert_menu.add_css_class("flat");
+        btn_insert_menu.set_tooltip_text(Some(current_lang.tr("tip_insert_menu")));
+        btn_insert_menu.set_popover(Some(&insert_popover));
+
         // Field Tools Bar
         let field_tools_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         field_tools_box.set_margin_start(8);
@@ -170,16 +361,15 @@ impl AppWindow {
         field_tools_box.append(&btn_size_20);
 
         // Performer Switcher (only visible if turtle plugin is installed)
-        // We use a Box that is shown/hidden based on plugin availability
         let performer_sep = gtk::Separator::new(gtk::Orientation::Vertical);
-        let btn_performer_robot = gtk::ToggleButton::with_label("Робот");
+        let btn_performer_robot = gtk::ToggleButton::with_label(if current_lang.is_en() { "Robot" } else { "Робот" });
         btn_performer_robot.add_css_class("flat");
         btn_performer_robot.set_active(true);
-        btn_performer_robot.set_tooltip_text(Some("Исполнитель: Робот"));
+        btn_performer_robot.set_tooltip_text(Some(if current_lang.is_en() { "Performer: Robot" } else { "Исполнитель: Робот" }));
 
-        let btn_performer_turtle = gtk::ToggleButton::with_label("Черепаха");
+        let btn_performer_turtle = gtk::ToggleButton::with_label(if current_lang.is_en() { "Turtle" } else { "Черепаха" });
         btn_performer_turtle.add_css_class("flat");
-        btn_performer_turtle.set_tooltip_text(Some("Исполнитель: Черепаха"));
+        btn_performer_turtle.set_tooltip_text(Some(if current_lang.is_en() { "Performer: Turtle" } else { "Исполнитель: Черепаха" }));
 
         // Mutually exclusive: clicking one unsets the other
         btn_performer_turtle.set_group(Some(&btn_performer_robot));
@@ -301,6 +491,8 @@ impl AppWindow {
             let b_m_save = btn_menu_save.clone();
             let b_m_back = btn_menu_step_back.clone();
             let b_m_syn = btn_menu_syntax.clone();
+            let b_ins = btn_insert_menu.clone();
+            let ins_sc_lbls = insert_shortcut_labels.clone();
             Rc::new(move || {
                 let cfg = kb.borrow();
                 let lang = *lr.borrow();
@@ -317,6 +509,10 @@ impl AppWindow {
                 b_m_save.set_tooltip_text(Some(&tip_save));
                 b_m_back.set_tooltip_text(Some(lang.tr("tip_step_back")));
                 b_m_syn.set_tooltip_text(Some(lang.tr("tip_syntax_toggle")));
+                b_ins.set_tooltip_text(Some(lang.tr("tip_insert_menu")));
+                for (cmd, lbl) in &ins_sc_lbls {
+                    lbl.set_text(&cfg.get_insert(*cmd).to_display_string());
+                }
             })
         };
         update_tooltips();
@@ -327,14 +523,19 @@ impl AppWindow {
             let fv = field_view.clone();
             let tw = title_widget.clone();
             let lr = lang_ref.clone();
+            let b_turtle = btn_performer_turtle.clone();
             Rc::new(move || {
-                let f_borrow = f.borrow();
                 let lang = *lr.borrow();
-                let template = lang.tr("title_robot");
-                let sub = template
-                    .replacen("{}", &f_borrow.width.to_string(), 1)
-                    .replacen("{}", &f_borrow.height.to_string(), 1);
-                tw.set_subtitle(&sub);
+                if b_turtle.is_active() {
+                    tw.set_subtitle(if lang.is_en() { "Turtle" } else { "Черепаха" });
+                } else {
+                    let f_borrow = f.borrow();
+                    let template = lang.tr("title_robot");
+                    let sub = template
+                        .replacen("{}", &f_borrow.width.to_string(), 1)
+                        .replacen("{}", &f_borrow.height.to_string(), 1);
+                    tw.set_subtitle(&sub);
+                }
                 fv.widget.queue_draw();
             })
         };
@@ -370,6 +571,12 @@ impl AppWindow {
             let b_home = btn_home.clone();
             let b_m_home = btn_menu_home.clone();
             let wv_lang = welcome_view.clone();
+            let b_p_robot = btn_performer_robot.clone();
+            let b_p_turtle = btn_performer_turtle.clone();
+            let b_ins_menu = btn_insert_menu.clone();
+            let l_ins_perf = lbl_ins_grp_perf.clone();
+            let l_ins_ctrl = lbl_ins_grp_ctrl.clone();
+            let ins_t_lbls = insert_title_labels.clone();
 
             Rc::new(move || {
                 let lang = *lr.borrow();
@@ -403,10 +610,24 @@ impl AppWindow {
                 b_paint.set_label(lang.tr("clear_paint"));
                 b_paint.set_tooltip_text(Some(lang.tr("tip_clear_paint")));
 
+                b_p_robot.set_label(if lang.is_en() { "Robot" } else { "Робот" });
+                b_p_robot.set_tooltip_text(Some(if lang.is_en() { "Performer: Robot" } else { "Исполнитель: Робот" }));
+                b_p_turtle.set_label(if lang.is_en() { "Turtle" } else { "Черепаха" });
+                b_p_turtle.set_tooltip_text(Some(if lang.is_en() { "Performer: Turtle" } else { "Исполнитель: Черепаха" }));
+
                 con.set_language(lang);
                 b_m_text.set_label(lang.tr("mode_text"));
                 b_m_blocks.set_label(lang.tr("mode_blocks"));
                 bv_lang.set_language(lang);
+                let ins_content = adw::ButtonContent::new();
+                ins_content.set_icon_name("list-add-symbolic");
+                ins_content.set_label(lang.tr("insert_menu"));
+                b_ins_menu.set_child(Some(&ins_content));
+                l_ins_perf.set_text(lang.tr("insert_grp_performers"));
+                l_ins_ctrl.set_text(lang.tr("insert_grp_constructs"));
+                for (cmd, lbl) in &ins_t_lbls {
+                    lbl.set_text(lang.tr(cmd.i18n_key()));
+                }
                 b_home.set_tooltip_text(Some(lang.tr("tip_home")));
                 Self::set_btn_content(&b_m_home, "document-new-symbolic", lang.tr("menu_new_project"));
                 wv_lang.update_language(lang);
@@ -506,6 +727,7 @@ impl AppWindow {
             let wv_load = welcome_view.clone();
             let m_stack_load = main_stack.clone();
             let tw_load = title_widget.clone();
+            let vm_load = vm.clone();
             Rc::new(move || {
                 let lang = *lr.borrow();
                 let dialog = gtk::FileChooserNative::new(
@@ -518,6 +740,7 @@ impl AppWindow {
                 let filter_kum = gtk::FileFilter::new();
                 filter_kum.set_name(Some(lang.tr("filter_kumir")));
                 filter_kum.add_pattern("*.kum");
+                filter_kum.add_pattern("*.kumir");
                 dialog.add_filter(&filter_kum);
 
                 let filter_py = gtk::FileFilter::new();
@@ -544,6 +767,7 @@ impl AppWindow {
                 let wv_inner = wv_load.clone();
                 let m_stack_inner = m_stack_load.clone();
                 let tw_inner = tw_load.clone();
+                let vm_inner = vm_load.clone();
 
                 dialog.connect_response(move |d, response| {
                     if response == gtk::ResponseType::Accept {
@@ -552,6 +776,7 @@ impl AppWindow {
                                 let l = *lr_clone.borrow();
                                 match std::fs::read_to_string(&path) {
                                     Ok(code) => {
+                                        *vm_inner.borrow_mut() = None;
                                         ev_clone.buffer.set_text(&code);
                                         ev_clone.update_gutter();
 
@@ -567,7 +792,7 @@ impl AppWindow {
                                                 st_clone.borrow_mut().syntax_mode = "jupyter".to_string();
                                                 let _ = st_clone.borrow().save();
                                                 Self::set_btn_content(&b_syn_clone, "format-text-code-symbolic", l.tr("syntax_jupyter"));
-                                            } else if ext.eq_ignore_ascii_case("kum") {
+                                            } else if ext.eq_ignore_ascii_case("kum") || ext.eq_ignore_ascii_case("kumir") {
                                                 ev_clone.set_syntax_mode(SyntaxMode::Kumir);
                                                 st_clone.borrow_mut().syntax_mode = "kumir".to_string();
                                                 let _ = st_clone.borrow().save();
@@ -616,6 +841,7 @@ impl AppWindow {
                 let filter_kum = gtk::FileFilter::new();
                 filter_kum.set_name(Some(lang.tr("filter_kumir")));
                 filter_kum.add_pattern("*.kum");
+                filter_kum.add_pattern("*.kumir");
                 dialog.add_filter(&filter_kum);
 
                 let filter_py = gtk::FileFilter::new();
@@ -903,7 +1129,6 @@ impl AppWindow {
         canvas_stack.set_hexpand(true);
         canvas_stack.add_named(&field_view.widget, Some("robot"));
         canvas_stack.add_named(&turtle_view.widget, Some("turtle"));
-        // Start on robot page
         canvas_stack.set_visible_child_name("robot");
 
         // Right side: Field + Field Tools + Console View
@@ -926,6 +1151,10 @@ impl AppWindow {
         editor_mode_box.set_margin_bottom(4);
         editor_mode_box.append(&btn_mode_text);
         editor_mode_box.append(&btn_mode_blocks);
+        let mode_spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        mode_spacer.set_hexpand(true);
+        editor_mode_box.append(&mode_spacer);
+        editor_mode_box.append(&btn_insert_menu);
 
         let editor_stack = gtk::Stack::new();
         editor_stack.set_transition_type(gtk::StackTransitionType::Crossfade);
@@ -967,7 +1196,7 @@ impl AppWindow {
                     let end = ev.buffer.end_iter();
                     let text = ev.buffer.text(&start, &end, false).to_string();
                     let trimmed = text.trim();
-                    if !trimmed.is_empty() && (trimmed.contains("алг") || trimmed.contains("вправо") || trimmed.contains("нц")) {
+                    if !trimmed.is_empty() && ev.syntax_mode() == SyntaxMode::Kumir {
                         let _ = bv.sync_from_kumir(&text);
                     }
                     stack.set_visible_child_name("blocks");
@@ -1142,8 +1371,6 @@ impl AppWindow {
         }
 
         // Performer switcher: Robot ↔ Turtle
-        // Only wired if turtle plugin is available - otherwise btn_performer_robot/turtle
-        // remain hidden and this is a no-op
         {
             let stack = canvas_stack.clone();
             let btn_clear_walls_ref = btn_clear_walls.clone();
@@ -1152,17 +1379,17 @@ impl AppWindow {
             let btn_size_15_ref = btn_size_15.clone();
             let btn_size_20_ref = btn_size_20.clone();
             let lbl_field_ref = lbl_field.clone();
-            let tw = title_widget.clone();
             let stat = status_label.clone();
             let ev_robot = editor_view.clone();
             let b_syn_robot = btn_menu_syntax.clone();
             let lr_robot = lang_ref.clone();
             let b_m_blocks_robot = btn_mode_blocks.clone();
+            let sync_robot = sync_performer_ui.clone();
 
             btn_performer_robot.connect_toggled(move |btn| {
                 if btn.is_active() {
+                    let lang = *lr_robot.borrow();
                     stack.set_visible_child_name("robot");
-                    // Show robot-specific toolbar controls
                     btn_clear_walls_ref.set_visible(true);
                     btn_clear_paint_ref.set_visible(true);
                     btn_size_10_ref.set_visible(true);
@@ -1170,15 +1397,14 @@ impl AppWindow {
                     btn_size_20_ref.set_visible(true);
                     lbl_field_ref.set_visible(true);
                     b_m_blocks_robot.set_sensitive(true);
-                    tw.set_subtitle("КуМир Робот");
-                    stat.set_text("Исполнитель: Робот");
+                    sync_robot();
+                    stat.set_text(if lang.is_en() { "Performer: Robot" } else { "Исполнитель: Робот" });
 
                     let start = ev_robot.buffer.start_iter();
                     let end = ev_robot.buffer.end_iter();
                     let current_text = ev_robot.buffer.text(&start, &end, false).to_string();
                     let trimmed = current_text.trim();
-                    if trimmed.is_empty() || trimmed.starts_with("# Черепаха") {
-                        let lang = *lr_robot.borrow();
+                    if trimmed.is_empty() || trimmed.starts_with("# Черепаха") || trimmed.starts_with("# Turtle") {
                         ev_robot.set_syntax_mode(SyntaxMode::Kumir);
                         Self::set_btn_content(&b_syn_robot, "format-text-code-symbolic", lang.tr("syntax_kumir"));
                         ev_robot.buffer.set_text("алг\nнач\n  \nкон");
@@ -1196,7 +1422,6 @@ impl AppWindow {
             let btn_size_20_ref = btn_size_20.clone();
             let lbl_field_ref = lbl_field.clone();
             let ev = editor_view.clone();
-            let tw = title_widget.clone();
             let stat = status_label.clone();
             let turtle_view_ref = turtle_view.clone();
             let b_syn_turtle = btn_menu_syntax.clone();
@@ -1204,31 +1429,28 @@ impl AppWindow {
             let b_m_text_turtle = btn_mode_text.clone();
             let b_m_blocks_turtle = btn_mode_blocks.clone();
             let e_stack_turtle = editor_stack.clone();
+            let sync_turtle = sync_performer_ui.clone();
 
             btn_performer_turtle.connect_toggled(move |btn| {
                 if btn.is_active() {
+                    let lang = *lr_turtle.borrow();
                     stack.set_visible_child_name("turtle");
-                    // Hide robot-specific toolbar controls
                     btn_clear_walls_ref.set_visible(false);
                     btn_clear_paint_ref.set_visible(false);
                     btn_size_10_ref.set_visible(false);
                     btn_size_15_ref.set_visible(false);
                     btn_size_20_ref.set_visible(false);
                     lbl_field_ref.set_visible(false);
-                    tw.set_subtitle("Черепаха");
-                    stat.set_text("Исполнитель: Черепаха");
+                    sync_turtle();
+                    stat.set_text(if lang.is_en() { "Performer: Turtle" } else { "Исполнитель: Черепаха" });
 
-                    // For Turtle, activate text code mode and disable blocks
                     b_m_text_turtle.set_active(true);
                     e_stack_turtle.set_visible_child_name("text");
                     b_m_blocks_turtle.set_sensitive(false);
 
-                    // Switch syntax mode to Python for Turtle
-                    let lang = *lr_turtle.borrow();
                     ev.set_syntax_mode(SyntaxMode::Python);
                     Self::set_btn_content(&b_syn_turtle, "format-text-code-symbolic", lang.tr("syntax_python"));
 
-                    // Insert boilerplate template into editor if editor is empty or still has default KuMir stub
                     let start = ev.buffer.start_iter();
                     let end = ev.buffer.end_iter();
                     let current_text = ev.buffer.text(&start, &end, false).to_string();
@@ -1260,7 +1482,6 @@ for _ in range(4):
                         ev.rehighlight();
                     }
 
-                    // Refresh turtle canvas
                     turtle_view_ref.widget.queue_draw();
                 }
             });
@@ -1288,21 +1509,39 @@ for _ in range(4):
             })
         };
 
-        // Connect Step Button
+        // Connect Step Button (supports interactive KuMir input prompts)
         {
-            let s_fn = do_step_fn.clone();
+            let win_s = window.clone();
+            let vm_s = vm.clone();
+            let f_s = field.clone();
+            let ev_s = editor_view.clone();
+            let fv_s = field_view.clone();
+            let con_s = console_view.clone();
+            let stat_s = status_label.clone();
+            let lr_s = lang_ref.clone();
             btn_step.connect_clicked(move |_| {
-                let _ = s_fn();
+                Self::trigger_interactive_step(
+                    &win_s,
+                    &vm_s,
+                    &f_s,
+                    &ev_s,
+                    &fv_s,
+                    &con_s,
+                    &stat_s,
+                    &lr_s,
+                );
             });
         }
 
-        // Connect Run / Pause Button (supports both KuMir & Python execution)
+        // Connect Run / Pause Button (supports KuMir, Python & Jupyter execution)
         {
+            let win_r = window.clone();
             let is_r = is_running.clone();
             let b_run = btn_run.clone();
             let s_fn = do_step_fn.clone();
             let con = console_view.clone();
             let vm_ref = vm.clone();
+            let f_run = field.clone();
             let ev_ref = editor_view.clone();
             let lr = lang_ref.clone();
             let stat = status_label.clone();
@@ -1427,6 +1666,15 @@ for _ in range(4):
                     return;
                 }
 
+                // If previous run finished or errored, reset execution cleanly before re-running
+                if vm_ref.borrow().as_ref().map_or(false, |v| v.halted) {
+                    *vm_ref.borrow_mut() = None;
+                    f_run.borrow_mut().reset_execution();
+                    fv.widget.queue_draw();
+                    ev_ref.highlight_line(None);
+                    ev_ref.clear_marginalia();
+                }
+
                 // If starting fresh
                 if vm_ref.borrow().is_none() {
                     let start = ev_ref.buffer.start_iter();
@@ -1457,6 +1705,10 @@ for _ in range(4):
                 let b_run_loop = b_run.clone();
                 let s_fn_loop = s_fn.clone();
                 let lr_loop = lr.clone();
+                let win_loop = win_r.clone();
+                let vm_loop = vm_ref.clone();
+                let con_loop = con.clone();
+                let stat_loop = stat.clone();
 
                 glib::timeout_add_local(Duration::from_millis(60), move || {
                     if !*is_r_loop.borrow() {
@@ -1471,6 +1723,37 @@ for _ in range(4):
                                 &b_run_loop,
                                 "media-playback-start-symbolic",
                                 lang_inner.tr("run"),
+                            );
+                            glib::ControlFlow::Break
+                        }
+                        StepResult::NeedInput { vars, line } => {
+                            let lang_inner = *lr_loop.borrow();
+                            *is_r_loop.borrow_mut() = false;
+                            Self::set_btn_content(
+                                &b_run_loop,
+                                "media-playback-start-symbolic",
+                                lang_inner.tr("run"),
+                            );
+                            let b_run_resume = b_run_loop.clone();
+                            let stat_cancel = stat_loop.clone();
+                            Self::prompt_kumir_input(
+                                &win_loop,
+                                &vars,
+                                line,
+                                lang_inner,
+                                vm_loop.clone(),
+                                con_loop.clone(),
+                                move |ok| {
+                                    if ok {
+                                        b_run_resume.emit_clicked();
+                                    } else {
+                                        stat_cancel.set_text(if lang_inner.is_en() {
+                                            "Input cancelled"
+                                        } else {
+                                            "Ввод отменён"
+                                        });
+                                    }
+                                },
                             );
                             glib::ControlFlow::Break
                         }
@@ -1492,6 +1775,16 @@ for _ in range(4):
             let back_fn = do_step_back_fn.clone();
             let win_f1 = window.clone();
             let lr_f1 = lang_ref.clone();
+            let ms_kb = main_stack.clone();
+            let es_kb = editor_stack.clone();
+            let ev_kb = editor_view.clone();
+            let f_kb = field.clone();
+            let fv_kb = field_view.clone();
+            let ts_kb = turtle_state.clone();
+            let tv_kb = turtle_view.clone();
+            let con_kb = console_view.clone();
+            let stat_kb = status_label.clone();
+            let b_text_kb = btn_mode_text.clone();
 
             key_controller.connect_key_pressed(move |_, keyval, _keycode, state| {
                 if keyval == gdk::Key::F1 {
@@ -1519,6 +1812,52 @@ for _ in range(4):
                     save_fn();
                     return glib::Propagation::Stop;
                 }
+                if ms_kb.visible_child_name().as_deref() == Some("workspace")
+                    && es_kb.visible_child_name().as_deref() == Some("text")
+                {
+                    for &cmd in InsertCommand::all() {
+                        if cfg.get_insert(cmd).matches(keyval, state) {
+                            let is_py = matches!(ev_kb.syntax_mode(), SyntaxMode::Python | SyntaxMode::Jupyter);
+                            drop(cfg);
+                            ev_kb.insert_snippet(cmd.snippet(is_py));
+                            return glib::Propagation::Stop;
+                        }
+                    }
+                }
+                let in_workspace = ms_kb.visible_child_name().as_deref() == Some("workspace");
+                if in_workspace {
+                    let in_text = es_kb.visible_child_name().as_deref() == Some("text");
+                    for pb in PluginKeybindingRegistry::list_all() {
+                        if let Some(sc) =
+                            cfg.effective_plugin_shortcut(&pb.plugin_id, &pb.spec.id, &pb.spec.shortcut)
+                        {
+                            if sc.matches(keyval, state) {
+                                let snippet_only = (pb.spec.snippet.is_some()
+                                    || pb.spec.python_snippet.is_some())
+                                    && pb.spec.console_exec.is_none()
+                                    && pb.spec.ide_command.is_none();
+                                if snippet_only && !in_text {
+                                    continue;
+                                }
+                                let sc_disp = sc.to_display_string();
+                                drop(cfg);
+                                Self::trigger_plugin_binding(
+                                    &pb,
+                                    &sc_disp,
+                                    &ev_kb,
+                                    &f_kb,
+                                    &fv_kb,
+                                    &ts_kb,
+                                    &tv_kb,
+                                    &con_kb,
+                                    &stat_kb,
+                                    Some(&b_text_kb),
+                                );
+                                return glib::Propagation::Stop;
+                            }
+                        }
+                    }
+                }
                 // Ctrl+Z or Alt+Left for Step Back
                 if (state.contains(gdk::ModifierType::CONTROL_MASK) && (keyval == gdk::Key::z || keyval == gdk::Key::Z))
                     || (state.contains(gdk::ModifierType::ALT_MASK) && keyval == gdk::Key::Left) {
@@ -1540,6 +1879,105 @@ for _ in range(4):
         Self { window }
     }
 
+    fn prompt_kumir_input<F>(
+        parent: &adw::ApplicationWindow,
+        vars: &[String],
+        line: usize,
+        lang: Language,
+        vm: Rc<RefCell<Option<VirtualMachine>>>,
+        console_view: Rc<ConsoleView>,
+        on_done: F,
+    ) where
+        F: Fn(bool) + 'static,
+    {
+        let title = if lang.is_en() { "Program Input" } else { "Ввод данных" };
+        let body = if lang.is_en() {
+            format!("Line {}: enter value for {}", line, vars.join(", "))
+        } else {
+            format!("Строка {}: введите значение для {}", line, vars.join(", "))
+        };
+        let placeholder = if lang.is_en() {
+            "Values separated by space..."
+        } else {
+            "Значения через пробел..."
+        };
+
+        let entry = gtk::Entry::new();
+        entry.set_placeholder_text(Some(placeholder));
+        entry.set_activates_default(true);
+
+        let alert = adw::AlertDialog::builder()
+            .heading(title)
+            .body(&body)
+            .build();
+        alert.set_extra_child(Some(&entry));
+        alert.add_response("cancel", lang.tr("cancel"));
+        alert.add_response("ok", "OK");
+        alert.set_default_response(Some("ok"));
+        alert.set_response_appearance("ok", adw::ResponseAppearance::Suggested);
+
+        let entry_ref = entry.clone();
+        alert.choose(parent, Option::<&gtk::gio::Cancellable>::None, move |response| {
+            if response == "ok" {
+                let text = entry_ref.text().to_string();
+                console_view.print_info(&format!("> {}", text));
+                if let Some(ref mut v) = *vm.borrow_mut() {
+                    v.feed_input(&text);
+                }
+                on_done(true);
+            } else {
+                on_done(false);
+            }
+        });
+    }
+
+    fn trigger_interactive_step(
+        win: &adw::ApplicationWindow,
+        vm: &Rc<RefCell<Option<VirtualMachine>>>,
+        field: &Rc<RefCell<RobotField>>,
+        editor_view: &Rc<EditorView>,
+        field_view: &Rc<RobotFieldView>,
+        console_view: &Rc<ConsoleView>,
+        status_label: &gtk::Label,
+        lang_ref: &Rc<RefCell<Language>>,
+    ) {
+        let lang = *lang_ref.borrow();
+        let res = Self::do_step(
+            vm,
+            field,
+            editor_view,
+            field_view,
+            console_view,
+            status_label,
+            lang,
+        );
+        if let StepResult::NeedInput { vars, line } = res {
+            let win_c = win.clone();
+            let vm_c = vm.clone();
+            let f_c = field.clone();
+            let ev_c = editor_view.clone();
+            let fv_c = field_view.clone();
+            let con_c = console_view.clone();
+            let stat_c = status_label.clone();
+            let lr_c = lang_ref.clone();
+            Self::prompt_kumir_input(
+                win,
+                &vars,
+                line,
+                lang,
+                vm.clone(),
+                console_view.clone(),
+                move |ok| {
+                    if ok {
+                        Self::trigger_interactive_step(
+                            &win_c, &vm_c, &f_c, &ev_c, &fv_c, &con_c, &stat_c, &lr_c,
+                        );
+                    }
+                },
+            );
+        }
+    }
+
     fn do_step(
         vm: &Rc<RefCell<Option<VirtualMachine>>>,
         field: &Rc<RefCell<RobotField>>,
@@ -1550,7 +1988,15 @@ for _ in range(4):
         lang: Language,
     ) -> StepResult {
         let mut vm_mut = vm.borrow_mut();
-        if vm_mut.is_none() {
+        let needs_recompile = vm_mut.as_ref().map_or(true, |v| v.halted);
+        if needs_recompile {
+            if vm_mut.is_some() {
+                field.borrow_mut().reset_execution();
+                field_view.widget.queue_draw();
+                editor_view.highlight_line(None);
+                editor_view.clear_marginalia();
+                *vm_mut = None;
+            }
             let start = editor_view.buffer.start_iter();
             let end = editor_view.buffer.end_iter();
             let code = editor_view.buffer.text(&start, &end, false);
@@ -1581,7 +2027,6 @@ for _ in range(4):
         field_view.widget.queue_draw();
 
         let prefix_step = if lang.is_en() { "Step" } else { "Шаг" };
-        let _prefix_pause = if lang.is_en() { "Pause" } else { "Пауза" };
         let prefix_finished = if lang.is_en() { "Program finished" } else { "Программа завершена" };
         let prefix_err = if lang.is_en() { "Runtime error" } else { "Ошибка выполнения" };
 
@@ -1593,6 +2038,15 @@ for _ in range(4):
             }
             StepResult::Output(text) => {
                 console_view.print_output(text);
+            }
+            StepResult::NeedInput { vars, line } => {
+                editor_view.highlight_line(Some(*line));
+                let msg = if lang.is_en() {
+                    format!("Waiting input: {}", vars.join(", "))
+                } else {
+                    format!("Ожидание ввода: {}", vars.join(", "))
+                };
+                status_label.set_text(&msg);
             }
             StepResult::Finished => {
                 editor_view.highlight_line(None);
@@ -1608,5 +2062,65 @@ for _ in range(4):
         }
 
         res
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn trigger_plugin_binding(
+        binding: &RegisteredPluginKeybinding,
+        effective_shortcut_display: &str,
+        editor_view: &Rc<EditorView>,
+        field: &Rc<RefCell<RobotField>>,
+        field_view: &Rc<RobotFieldView>,
+        turtle_state: &Rc<RefCell<crate::ui::turtle_view::TurtleState>>,
+        turtle_view: &Rc<crate::ui::turtle_view::TurtleView>,
+        console_view: &Rc<ConsoleView>,
+        status_label: &gtk::Label,
+        switch_to_text_if_blocks: Option<&gtk::ToggleButton>,
+    ) {
+        let is_py = matches!(editor_view.syntax_mode(), SyntaxMode::Python | SyntaxMode::Jupyter);
+        let chosen_snippet = if is_py {
+            binding
+                .spec
+                .python_snippet
+                .as_deref()
+                .or(binding.spec.snippet.as_deref())
+        } else {
+            binding
+                .spec
+                .snippet
+                .as_deref()
+                .or(binding.spec.python_snippet.as_deref())
+        };
+        if let Some(snip) = chosen_snippet {
+            if let Some(btn_text) = switch_to_text_if_blocks {
+                if !btn_text.is_active() {
+                    btn_text.set_active(true);
+                }
+            }
+            editor_view.insert_snippet(snip);
+        }
+        if let Some(ref code) = binding.spec.console_exec {
+            console_view.switch_to_python();
+            console_view.py_entry.set_text(code);
+            console_view.py_entry.emit_activate();
+        }
+        if let Some(ref cmd_str) = binding.spec.ide_command {
+            let _ = IpcServer::handle_command(
+                cmd_str,
+                field,
+                field_view,
+                turtle_state,
+                turtle_view,
+                console_view,
+                status_label,
+            );
+        }
+        if binding.spec.emit_event {
+            PluginKeybindingRegistry::push_event(
+                &binding.plugin_id,
+                &binding.spec.id,
+                effective_shortcut_display,
+            );
+        }
     }
 }
