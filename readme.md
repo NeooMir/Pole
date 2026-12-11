@@ -22,7 +22,7 @@ sudo dnf install pole
 * **Customizable & Plugin Keybindings:** Built-in command snippet shortcuts (no `Alt` required by default) plus full plugin keybinding registration via `plugin.json` and IPC.
 * **Vim Mode:** Native Vim keybindings for mouse-free, high-speed editing (`src/ui/vim_mode.rs`).
 * **IPC Plugins & SDKs:** Extensible architecture using Unix Domain Socket IPC (`src/plugins/ipc.rs`) with official Rust (`crates/pole-plugin-api`) and Python ([PyPole](https://github.com/NeooMir/PyPole)) SDKs.
-* **Cross-Distro Packaging:** Primary Meson build system with automated packaging for RPM, DEB, Flatpak, Snap, and AppImage (`packaging/`).
+* **Cross-Distro Packaging:** Primary Meson build system with automated packaging for RPM, DEB, Flatpak, Snap, AppImage, and ARM64 / Nintendo Switch (`packaging/`).
 
 ## Plugin Development & SDKs
 
@@ -62,6 +62,36 @@ cargo build --release
 cargo run --release
 ```
 
+### ARM64 / Nintendo Switch (Switchroot L4T Linux)
+
+Pole is a GTK4 + Libadwaita application and runs on Nintendo Switch under **Switchroot L4T Linux** (Ubuntu L4T, Fedora ARM64, or Arch Linux ARM — not stock Horizon OS `.nro`).
+
+Cross-compilation via Meson & `cargo-zigbuild` (`aarch64-unknown-linux-gnu.2.35`, tuned for Tegra X1 `cortex-a57`):
+
+```bash
+# Automated cross-compile and packaging (.deb, .tar.gz, .rpm in dist/)
+./packaging/build-switch-arm64.sh
+```
+
+Or invoke Meson directly with `packaging/cross-aarch64-switch.meson`:
+
+```bash
+PKG_CONFIG_ALLOW_CROSS=1 \
+PKG_CONFIG_SYSROOT_DIR=/path/to/arm64-sysroot \
+PKG_CONFIG_LIBDIR=/path/to/arm64-sysroot/usr/lib64/pkgconfig:/path/to/arm64-sysroot/usr/share/pkgconfig \
+RUSTFLAGS="-L /path/to/arm64-sysroot/usr/lib64" \
+meson setup _build_arm64 --cross-file packaging/cross-aarch64-switch.meson --prefix=/usr --buildtype=release
+
+meson compile -C _build_arm64
+```
+
+On Switchroot Ubuntu L4T:
+```bash
+sudo apt install ./pole_1.4.0_arm64.deb
+# Or run from tarball with Tegra OpenGL renderer hint:
+GSK_RENDERER=gl pole
+```
+
 ### Windows Build (Clang / LLVM)
 
 The project is configured to always build and link for Windows targets using **Clang** and **LLD** (`.cargo/config.toml` & `packaging/cross-windows-clang.meson`).
@@ -76,4 +106,4 @@ cargo build --release --target x86_64-pc-windows-gnu
 
 ## System Packages
 
-Ready-to-use build scripts are available in the `packaging/` directory for building **RPM** (`.rpm`), **Debian/Ubuntu** (`.deb`), **Flatpak** (`.flatpak`), **Snap** (`.snap`), **AppImage** (`.AppImage`), and **Windows** (`.zip`) packages.
+Ready-to-use build scripts are available in the `packaging/` directory for building **RPM** (`.rpm`), **Debian/Ubuntu** (`.deb`), **Flatpak** (`.flatpak`), **Snap** (`.snap`), **AppImage** (`.AppImage`), **ARM64 / Nintendo Switch** (`_arm64.deb`, `-linux-aarch64.tar.gz`, `.aarch64.rpm`), and **Windows** (`.zip`) packages.

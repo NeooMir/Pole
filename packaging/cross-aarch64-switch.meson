@@ -1,0 +1,19 @@
+# Meson cross compilation definition for ARM64 Linux (Nintendo Switch Switchroot L4T / Tegra X1 Cortex-A57)
+
+[binaries]
+c = ['zig', 'cc', '-target', 'aarch64-linux-gnu.2.35']
+cpp = ['zig', 'c++', '-target', 'aarch64-linux-gnu.2.35']
+ar = 'llvm-ar'
+strip = 'llvm-strip'
+pkg-config = 'pkg-config'
+
+[properties]
+needs_exe_wrapper = true
+rust_target = 'aarch64-unknown-linux-gnu.2.35'
+cargo_use_zigbuild = true
+
+[host_machine]
+system = 'linux'
+cpu_family = 'aarch64'
+cpu = 'cortex-a57'
+endian = 'little'

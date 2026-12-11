@@ -30,6 +30,11 @@ if [ -f "$SCRIPT_DIR/build-windows.sh" ]; then
     echo ""
 fi
 
+if [ -f "$SCRIPT_DIR/build-switch-arm64.sh" ] && command -v cargo-zigbuild &>/dev/null && command -v zig &>/dev/null; then
+    "$SCRIPT_DIR/build-switch-arm64.sh" || echo "ARM64 Switch build skipped"
+    echo ""
+fi
+
 if command -v flatpak-builder &>/dev/null; then
     "$SCRIPT_DIR/build-flatpak.sh" || echo "Flatpak build skipped"
 else

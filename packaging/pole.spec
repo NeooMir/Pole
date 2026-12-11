@@ -49,7 +49,7 @@ mkdir -p %{buildroot}%{_datadir}/icons/hicolor/scalable/apps
 mkdir -p %{buildroot}%{_datadir}/icons/hicolor/symbolic/apps
 mkdir -p %{buildroot}%{_datadir}/licenses/pole
 
-install -m 755 %{_project_root}/target/release/pole %{buildroot}%{_bindir}/pole
+install -m 755 %{?_pole_bin:%{_pole_bin}}%{!?_pole_bin:%{_project_root}/target/release/pole} %{buildroot}%{_bindir}/pole
 install -m 644 %{_project_root}/data/io.github.NeooMir.Pole.desktop.in %{buildroot}%{_datadir}/applications/io.github.NeooMir.Pole.desktop
 install -m 644 %{_project_root}/data/io.github.NeooMir.Pole.metainfo.xml.in %{buildroot}%{_datadir}/metainfo/io.github.NeooMir.Pole.metainfo.xml
 install -m 644 %{_project_root}/data/icons/hicolor/scalable/apps/io.github.NeooMir.Pole.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/

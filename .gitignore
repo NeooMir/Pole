@@ -2,6 +2,7 @@
 **/target/
 Cargo.lock
 /_build
+/_build*
 /build
 /_flatpak_build
 /_flatpak_repo
