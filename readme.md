@@ -84,8 +84,7 @@ meson setup _build_arm64 --cross-file packaging/cross-aarch64-switch.meson --pre
 
 meson compile -C _build_arm64
 ```
-
-On Switchroot L4T / ARM64 Linux:
+ARM64 Linux:
 ```bash
 # Ubuntu / Debian ARM64:
 sudo apt install ./pole_1.4.0_arm64.deb
@@ -96,7 +95,7 @@ chmod +x Pole-1.4.0-aarch64.AppImage && ./Pole-1.4.0-aarch64.AppImage
 # Snap (core24 arm64):
 sudo snap install --dangerous ./pole_1.4.0_arm64.snap
 
-# Or run with Tegra OpenGL renderer hint:
+# Or run with Tegra OpenGL renderer hint ONLY SWITCH Mariko or V1, and other device on Nvidia Tegra CPU:
 GSK_RENDERER=gl pole
 ```
 
