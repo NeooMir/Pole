@@ -69,7 +69,7 @@ Pole is a GTK4 + Libadwaita application and runs on Nintendo Switch under **Swit
 Cross-compilation via Meson & `cargo-zigbuild` (`aarch64-unknown-linux-gnu.2.35`, tuned for Tegra X1 `cortex-a57`):
 
 ```bash
-# Automated cross-compile and packaging (.deb, .tar.gz, .rpm in dist/)
+# Automated cross-compile and packaging (.deb, .tar.gz, .rpm, .AppImage, .snap in dist/)
 ./packaging/build-switch-arm64.sh
 ```
 
@@ -85,10 +85,18 @@ meson setup _build_arm64 --cross-file packaging/cross-aarch64-switch.meson --pre
 meson compile -C _build_arm64
 ```
 
-On Switchroot Ubuntu L4T:
+On Switchroot L4T / ARM64 Linux:
 ```bash
+# Ubuntu / Debian ARM64:
 sudo apt install ./pole_1.4.0_arm64.deb
-# Or run from tarball with Tegra OpenGL renderer hint:
+
+# Portable AppImage:
+chmod +x Pole-1.4.0-aarch64.AppImage && ./Pole-1.4.0-aarch64.AppImage
+
+# Snap (core24 arm64):
+sudo snap install --dangerous ./pole_1.4.0_arm64.snap
+
+# Or run with Tegra OpenGL renderer hint:
 GSK_RENDERER=gl pole
 ```
 
@@ -106,4 +114,4 @@ cargo build --release --target x86_64-pc-windows-gnu
 
 ## System Packages
 
-Ready-to-use build scripts are available in the `packaging/` directory for building **RPM** (`.rpm`), **Debian/Ubuntu** (`.deb`), **Flatpak** (`.flatpak`), **Snap** (`.snap`), **AppImage** (`.AppImage`), **ARM64 / Nintendo Switch** (`_arm64.deb`, `-linux-aarch64.tar.gz`, `.aarch64.rpm`), and **Windows** (`.zip`) packages.
+Ready-to-use build scripts are available in the `packaging/` directory for building **RPM** (`.rpm`), **Debian/Ubuntu** (`.deb`), **Flatpak** (`.flatpak`), **Snap** (`.snap`), **AppImage** (`.AppImage`), **ARM64 / Nintendo Switch** (`_arm64.deb`, `-linux-aarch64.tar.gz`, `.aarch64.rpm`, `-aarch64.AppImage`, `_arm64.snap`), and **Windows** (`.zip`) packages.
