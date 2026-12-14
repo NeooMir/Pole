@@ -9,6 +9,13 @@ pub enum Direction {
 }
 
 #[derive(Debug, Clone)]
+pub struct GoalField {
+    pub painted: Vec<Vec<bool>>,
+    pub robot_x: Option<usize>,
+    pub robot_y: Option<usize>,
+}
+
+#[derive(Debug, Clone)]
 pub struct RobotField {
     pub width: usize,
     pub height: usize,
@@ -59,6 +66,25 @@ impl RobotField {
             max_steps: 10_000, // sane default, can be changed via API
             steps_executed: 0,
         }
+    }
+
+    pub fn verify_goal(&self, goal: &GoalField) -> bool {
+        // Compare painted cells
+        if self.painted != goal.painted {
+            return false;
+        }
+        // Compare robot position, if specified in the goal
+        if let Some(gx) = goal.robot_x {
+            if self.robot_x != gx {
+                return false;
+            }
+        }
+        if let Some(gy) = goal.robot_y {
+            if self.robot_y != gy {
+                return false;
+            }
+        }
+        true
     }
 
     /// Resize field to *exact* dimensions. This discards the current state.

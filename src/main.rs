@@ -65,6 +65,35 @@ mod tests {
     }
 
     #[test]
+    fn test_robot_goal_verification() {
+        let mut field = RobotField::new(5, 5);
+        field.paint_cell(); // Закрасили (0,0)
+        field.move_robot(&crate::robot::Direction::Right).unwrap();
+        field.paint_cell(); // Закрасили (1,0)
+
+        // Цель: робот в (1,0) и закрашены (0,0) и (1,0)
+        let mut goal_painted = vec![vec![false; 5]; 5];
+        goal_painted[0][0] = true;
+        goal_painted[0][1] = true;
+
+        let goal = crate::robot::GoalField {
+            painted: goal_painted,
+            robot_x: Some(1),
+            robot_y: Some(0),
+        };
+
+        assert!(field.verify_goal(&goal), "Robot should match goal state");
+
+        // Отрицательный тест
+        let bad_goal = crate::robot::GoalField {
+            painted: vec![vec![false; 5]; 5],
+            robot_x: Some(0),
+            robot_y: Some(0),
+        };
+        assert!(!field.verify_goal(&bad_goal), "Robot should not match bad goal state");
+    }
+
+    #[test]
     fn test_robot_loop_execution() {
         let code = r#"использовать Робот
 алг

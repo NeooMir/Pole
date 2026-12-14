@@ -237,6 +237,24 @@ impl VirtualMachine {
         &self.marginalia
     }
 
+    /// Returns a snapshot of all currently accessible variables for debug inspection.
+    pub fn get_debug_state(&self) -> HashMap<String, Value> {
+        let mut state = self.globals.clone();
+        if let Some(frame) = self.frames.last() {
+            state.extend(frame.locals.clone());
+        }
+        state
+    }
+
+    /// Returns a snapshot of types for all currently accessible variables.
+    pub fn get_debug_types(&self) -> HashMap<String, VarType> {
+        let mut types = self.global_types.clone();
+        if let Some(frame) = self.frames.last() {
+            types.extend(frame.var_types.clone());
+        }
+        types
+    }
+
     fn key(name: &str) -> String {
         name.to_lowercase()
     }

@@ -24,6 +24,10 @@ elif [ -n "$CARGO_HOME" ]; then
     export CARGO_HOME="$CARGO_HOME"
 fi
 
+export PYO3_USE_ABI3_FORWARD_COMPATIBILITY=1
+
+export PYO3_USE_ABI3_FORWARD_COMPATIBILITY=1
+
 TARGET_SUBDIR=""
 if [ -n "$CARGO_TARGET" ]; then
     CARGO_ARGS+=(--target "$CARGO_TARGET")

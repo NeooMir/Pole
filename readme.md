@@ -62,9 +62,8 @@ cargo build --release
 cargo run --release
 ```
 
-### ARM64 / Nintendo Switch (Switchroot L4T Linux)
-
-Pole is a GTK4 + Libadwaita application and runs on Nintendo Switch under **Switchroot L4T Linux** (Ubuntu L4T, Fedora ARM64, or Arch Linux ARM — not stock Horizon OS `.nro`).
+### ARM64
+Pole is a GTK4 + Libadwaita application and runs on ARM64.
 
 Cross-compilation via Meson & `cargo-zigbuild` (`aarch64-unknown-linux-gnu.2.35`, tuned for Tegra X1 `cortex-a57`):
 

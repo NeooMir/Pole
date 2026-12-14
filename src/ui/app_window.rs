@@ -21,6 +21,7 @@ use std::time::Duration;
 
 pub struct AppWindow {
     pub window: adw::ApplicationWindow,
+    pub debug_view: Rc<crate::ui::debug_view::DebugView>,
 }
 
 impl AppWindow {
@@ -1222,7 +1223,14 @@ impl AppWindow {
         main_stack.add_named(&root_box, Some("workspace"));
         main_stack.set_visible_child_name("welcome");
 
-        window.set_content(Some(&main_stack));
+        // Debug View (IDA-style Inspector)
+        let debug_view = crate::ui::debug_view::DebugView::new(vm.clone());
+        let overlay_split_view = adw::OverlaySplitView::new();
+        overlay_split_view.set_content(Some(&main_stack));
+        overlay_split_view.set_sidebar(Some(&debug_view.container));
+        overlay_split_view.set_show_sidebar(app_settings.borrow().jetbrains_mode);
+
+        window.set_content(Some(&overlay_split_view));
 
         // Project Creation Logic from Welcome Screen
         let apply_project_fn = {
@@ -1876,7 +1884,7 @@ for _ in range(4):
             glib::Propagation::Proceed
         });
 
-        Self { window }
+        Self { window, debug_view: Rc::new(debug_view) }
     }
 
     fn prompt_kumir_input<F>(

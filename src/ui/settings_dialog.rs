@@ -26,6 +26,8 @@ pub struct AppSettings {
     #[serde(default = "default_performer")]
     pub performer: String,
     pub vim_mode: bool,
+    #[serde(default)]
+    pub jetbrains_mode: bool,
     #[serde(default = "default_syntax_str")]
     pub syntax_mode: String,
 }
@@ -37,6 +39,7 @@ impl Default for AppSettings {
             language: "ru".to_string(),
             performer: "robot".to_string(),
             vim_mode: false,
+            jetbrains_mode: false,
             syntax_mode: "kumir".to_string(),
         }
     }
@@ -287,6 +290,19 @@ impl SettingsDialog {
         });
 
         editor_group.add(&vim_switch);
+
+        let jetbrains_switch = adw::SwitchRow::new();
+        jetbrains_switch.set_title("JetBrains Mode");
+        jetbrains_switch.set_subtitle("Enable IDA-style debugging interface");
+        jetbrains_switch.set_active(app_settings.borrow().jetbrains_mode);
+
+        let s_jetbrains = app_settings.clone();
+        jetbrains_switch.connect_active_notify(move |switch| {
+            s_jetbrains.borrow_mut().jetbrains_mode = switch.is_active();
+            let _ = s_jetbrains.borrow().save();
+        });
+        editor_group.add(&jetbrains_switch);
+
         page_general.add(&editor_group);
 
         dialog.add(&page_general);
